@@ -29,6 +29,7 @@
 #   mp4       MP3 / M4A source tracks: ID3 + Info/Xing, the MP4 box walk (guest/azstem/ofsload.c)
 #   hcanlz    a track's analysis file, for its hot cues (guest/azmod/hc_anlz.h)
 #   vdanlz    a track's analysis file, for its vocal detection (guest/azmod/vd_anlz.h)
+#   phranlz   a track's analysis file, for its beat grid (guest/azmod/phr_anlz.h)
 #   clocktz   a time zone file for the Clock readout (guest/azmod/clock_tz.h)
 #   clockset  the Clock's manual set record in the deck's settings (guest/azmod/clock_set.h)
 #   wzsave    Remember Waveform Zoom's saved value, azmod.conf's wave.zoom (guest/azmod/wave_zoom.h)
@@ -39,7 +40,7 @@
 #   colwidths Column Edit's saved column widths (guest/azmod/browse_edit.h)
 #   colfields Column Edit's saved column fields, and a library text as a field shows it
 #             (guest/azmod/browse_fields.h)
-FZ_NAMES="azconf cmjson cmcat png bus drumwav stemname ofscache sdklib pdbsync elfcheck mp4 hcanlz vdanlz clocktz clockset cmbrowse inputmem fcopy colwidths colfields wzsave"
+FZ_NAMES="azconf cmjson cmcat png bus drumwav stemname ofscache sdklib pdbsync elfcheck mp4 hcanlz vdanlz phranlz clocktz clockset cmbrowse inputmem fcopy colwidths colfields wzsave"
 FZ_T=tools/fuzz
 FZ_UT=tools/unit-tests
 
@@ -133,6 +134,9 @@ fz_prepare() {
     vdanlz)
         cp guest/azmod/vd_anlz.h "$dir/"
         grep -q 'static inline int vd_anlz_read' "$dir/vd_anlz.h" ;;
+    phranlz)
+        cp guest/azmod/phr_anlz.h "$dir/"
+        grep -q 'static inline int phr_grid' "$dir/phr_anlz.h" ;;
     mp4)
         awk '/^static long ofs_stems_decoded\(/ {exit} {print}' guest/azstem/ofsload.c > "$dir/mp4.inc"
         cp guest/azstem/ep147rate.h "$dir/"
@@ -173,6 +177,7 @@ fz_cflags() {   # <name> <dir>: per-harness compile arguments (sources and inclu
     mp4)    FZ_ARGS=(-I"$dir" -DMP4_INC="\"$dir/mp4.inc\"" $FZ_T/mp4_fuzz.c -ldl) ;;
     hcanlz) FZ_ARGS=(-DHCANLZ_HDR="\"$dir/hc_anlz.h\"" $FZ_T/hcanlz_fuzz.c) ;;
     vdanlz) FZ_ARGS=(-DVDANLZ_HDR="\"$dir/vd_anlz.h\"" $FZ_T/vdanlz_fuzz.c) ;;
+    phranlz) FZ_ARGS=(-DPHRANLZ_HDR="\"$dir/phr_anlz.h\"" $FZ_T/phranlz_fuzz.c -lm) ;;
     cmjson) FZ_ARGS=(-I"$dir" -DCMJSON_INC="\"$dir/cmjson.inc\"" $FZ_T/cmjson_fuzz.c) ;;
     esac
 }

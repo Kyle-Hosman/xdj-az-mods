@@ -903,11 +903,12 @@ static void install_hidetitle(void) {
     }
 }
 
+#include "phrase_marks.c" /* the meter's yellow downbeats and bar count */
 /* ---- Phase Meter (mod 36, Extras) -----------------------------------------------------
  * 2 DECK and 2/4 DECK: two bar rulers in the band above the two deck waveforms (freed by the
  * Phase Layout below), the upper waveform's deck on top. The master deck's ruler is orange,
- * the other blue; white beat ticks, a red downbeat, scrolling under the playhead. In phase =
- * the downbeats line up.
+ * the other blue; white beat ticks, a red downbeat, a wider yellow one every
+ * 8 bars (phrase_marks.c), scrolling under the playhead. In phase = the downbeats line up.
  *
  * Data = EP147's own phase meter (usecase::phase_meter), which runs with PRO DJ LINK off:
  *   LocalPlayer::update(PhDat_Set&, PlyState) 0xaa9a48, ~16/s per deck instance; deck
@@ -949,6 +950,10 @@ static long pm_lp_hook(void *self, void *set, int st) {
 static int pm_on(void) {
     return az_on(AZF_PHASE_METER) &&
            az_active(AZF_PHASE_METER);
+}
+/* Phase Meter > 8-Bar Count: the yellow bar 1 and the count up (phrase_marks.c) */
+static int pm_count_on(void) {
+    return pm_on() && az_on(AZF_PHASE_METER_COUNT);
 }
 /* Each deck's waveform sits in a container (vt 0x2b6f460, 1220 x 178 in 2 DECK: top beat
  * ruler, waveform, bottom ruler + cue markers) whose children include EP147's playhead line
@@ -1116,17 +1121,22 @@ static int pm_local_phase(int d, double *out) {
 /* One ruler at bar phase `phase` (beats [0, 4)): the line, then ten beats across (CDJ-style),
  * a red downbeat centered on the line (height rh), white beat ticks dh long from the line
  * toward the middle (in = +1 down, -1 up, 0 both ways). The playhead (px) is at the phase.
- * Ticks are tw px wide (3 in the 2-deck band, 2 in the 4 DECK band), a downbeat one wider. */
+ * Ticks are tw px wide (3 in the 2-deck band, 2 in the 4 DECK band), a downbeat one wider. The
+ * downbeats in phr (phr_mask's bits) are a bar 1 of 8: yellow and 2 tw wide, so one shows on both
+ * sides of the 2 px playhead line when it is under it. */
+#define PM_PHRASE 0xFFE600
 static void pm_ruler_at(void *g, double phase, int x0, int w, int y, int px, int col, int rh,
-                        int dh, int in, int tw) {
+                        int dh, int in, int tw, unsigned phr) {
     double ppb = w / 10.0;
     pm_fill(g, x0, y, w, 2, col);
-    for (int k = -12; k <= 12; k++) {
+    for (int k = -PHR_K; k <= PHR_K; k++) {
         int x = px + (int) lround((k - phase) * ppb);
         if (x < x0 + 2 || x > x0 + w - 4)
             continue;
-        if (((k % 4) + 4) % 4 == 0)
-            pm_fill(g, x - tw / 2 - 1, y + 1 - rh / 2, tw + 1, rh, 0xE62828); /* line = y, y+1 */
+        if (k % 4 == 0 && (phr >> (k / 4 + PHR_K / 4) & 1))
+            pm_fill(g, x - tw, y + 1 - rh / 2, 2 * tw, rh, PM_PHRASE); /* line = y, y+1 */
+        else if (k % 4 == 0)
+            pm_fill(g, x - tw / 2 - 1, y + 1 - rh / 2, tw + 1, rh, 0xE62828);
         else if (in > 0)
             pm_fill(g, x - tw / 2, y, tw, dh, 0xFFFFFF); /* from the line, toward the middle */
         else if (in < 0)
@@ -1134,6 +1144,12 @@ static void pm_ruler_at(void *g, double phase, int x0, int w, int y, int px, int
         else
             pm_fill(g, x - tw / 2, y + 2 - dh, tw, 2 * dh - 2, 0xFFFFFF);
     }
+}
+/* Deck d's every eighth bar among the ruler's downbeats, at the waveform position the ruler is
+ * drawn at; none while no waveform shows. */
+static unsigned pm_phrases(int d, double phase) {
+    long wp;
+    return pm_count_on() && pm_wpos(d, &wp) ? phr_marks(d, (double) wp, phase) : 0;
 }
 /* Deck d has a track: its waveform widget is registered (pm_wavebox), which happens once a
  * track loads. An empty deck's phase is not a track's, so its ruler stays a bare line. */
@@ -1147,7 +1163,7 @@ static void pm_ruler(void *g, int d, int x0, int w, int y, int px, int col, int 
                      int in) {
     double phase;
     if (pm_loaded(d) && pm_local_phase(d, &phase))
-        pm_ruler_at(g, phase, x0, w, y, px, col, rh, dh, in, 3);
+        pm_ruler_at(g, phase, x0, w, y, px, col, rh, dh, in, 3, pm_phrases(d, phase));
     else
         pm_fill(g, x0, y, w, 2, col);
 }
@@ -2035,9 +2051,10 @@ static void pl_tick(void) {
  * pm4_paint_top draws it): one row per lane in the lanes' order, each like the CDJ-3000's ruler,
  * ten beats across with red downbeats and white beat ticks, and a white line at EP147's playhead
  * through the band. On the left of each row the deck's number (an orange box for the master) and
- * its memory cue countdown, red under four bars to its cue, "--.-" when there is none or it is
- * not known. A lane that shows a PRO DJ LINK player (Link Waveforms) has that player's phase and
- * countdown; an external master not shown in a lane, its beat packets.
+ * its bar and beat of 8 bars or its memory cue countdown (8-Bar Count; the countdown red
+ * under four bars to its cue), "--.-" when there is none or it is not known. A lane that shows a
+ * PRO DJ LINK player (Link Waveforms) has that player's phase and countdown; an external master
+ * not shown in a lane, its beat packets.
  *
  * Countdowns of the AZ's own decks: EP147's own gui::CueCountdown of each deck model (+0x160,
  * beats to the next memory cue, 0x80000000 none), read after EP147's per-deck model update
@@ -2160,16 +2177,26 @@ static int pm4_playhead(uintptr_t v, int d, const int rv[4], int r[4]) {
         return -1;
     return r[0] - rv[0] + *(volatile int *) (ph + 0x20) + *(volatile int *) (ph + 0x28) / 2;
 }
+/* Deck d's bar and beat of 8 bars, in pm_cd_text's units ("BB.b"); PM_CUE_NONE = unknown. */
+static uint32_t pm_phrase_count(int d) {
+    double phase;
+    long wp;
+    unsigned n = 0;
+    if (pm_loaded(d) && pm_local_phase(d, &phase) && pm_wpos(d, &wp))
+        n = phr_bar(d, (double) wp, phase);
+    return n ? n : PM_CUE_NONE;
+}
 /* A row's label at view x tx, centered on y: deck d's number (an orange box for the master),
- * its memory cue countdown and "Bars" (red under four bars, else col). Nothing until the
- * Strings and Fonts are built. */
+ * its count (8-Bar Count: bar and beat of 8 bars; off: its memory cue countdown, red
+ * under four bars) and "Bars", else in col. Nothing until the Strings and Fonts are built. */
 static void pm_row_label(void *g, int tx, int y, int d, int ism, unsigned col) {
     if (!g_pm4_ok || d < 0 || d > 3)
         return;
-    uint32_t cd = pm4_cue(d);
+    int up = pm_count_on();
+    uint32_t cd = up ? pm_phrase_count(d) : pm4_cue(d);
     pm_fill(g, tx, y - 6, 13, 13, ism ? PM_ORANGE : 0x505050);
     pm_text(g, 1, &g_pm_digit[d + 1], tx, y - 6, 13, 13, 0x24, ism ? 0x000000 : 0xFFFFFF);
-    unsigned c = cd <= PM_CUE_NEAR ? PM_RED : col;
+    unsigned c = !up && cd <= PM_CUE_NEAR ? PM_RED : col;
     pm_text(g, 0, pm_cd_text(cd), tx + 15, y - 7, 35, 16, 0x22, c);
     pm_text(g, 1, &g_pm_bars, tx + 53, y - 5, 32, 13, 0x21, c);
 }
@@ -2212,7 +2239,7 @@ static void pm4_paint_top(uintptr_t v, void *g, const int rv[4], int rr[4][4]) {
         double oph;
         line = px[d];
         if (pm_loaded(d) && pm_local_phase(d, &oph))
-            pm_ruler_at(g, oph, x0, w, y + 8, px[d], col, 14, 6, in, 2);
+            pm_ruler_at(g, oph, x0, w, y + 8, px[d], col, 14, 6, in, 2, pm_phrases(d, oph));
         else
             pm_fill(g, x0, y + 8, w, 2, col);
         pm_row_label(g, PM_X_TEXT - rv[0], y + 8, d, ism, col);
@@ -2311,8 +2338,8 @@ static void pm_paint(long self, long g) {
         }
     }
     int m = __atomic_load_n(&g_master_deck, __ATOMIC_RELAXED);
-    /* Each red downbeat is centered on its ruler line; white beat ticks stand only on the
-     * middle side of the line, as long as the red tick's inner half. The rulers sit far enough
+    /* Each downbeat is centered on its ruler line; white beat ticks stand only on the
+     * middle side of the line, as long as the downbeat's inner half. The rulers sit far enough
      * from the center that their marks never overlap. */
     int RH = 22, DH = RH / 2 + 1;
     if (h < 2 * RH + 10) {

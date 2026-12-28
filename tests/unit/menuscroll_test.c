@@ -542,6 +542,38 @@ int main(void) {
         CHECK("glide: another pane stops the fling; coming back, the pane is at its top", g_rscroll == 0 && !g_rgl.on);
     }
 
+    /* ---- every switch in Extras answers a tap on its box ---- */
+    {
+        open_full(&s);
+        c_select(&s, AZF_EXTRAS);
+        draw(&s);
+        int r0[AZI_COUNT], m = c_detail(AZF_EXTRAS, r0), boxes = 0, count = 0, ok = 1;
+        for (int k = 0; k < m; k++) {
+            int it = r0[k], bx, by, bw, bh, sz = g_fb.h * 20 / 800;
+            if (!az_has_value(it) || az_screen(it) >= 0)
+                continue;
+            for (int p = az_parent(it); p >= 0; p = az_parent(p))
+                az_set(p, 1);
+            c_glide_put(&g_rgl, &g_rglpx, &g_rscroll, 0);
+            c_detail_rect(&g_fb, AZF_EXTRAS, k, &bx, &by, &bw, &bh);
+            int to = by - vtop() - 100, mx = c_rmax(&g_fb, AZF_EXTRAS);
+            c_glide_put(&g_rgl, &g_rglpx, &g_rscroll, to < 0 ? 0 : to > mx ? mx : to);
+            c_detail_rect(&g_fb, AZF_EXTRAS, k, &bx, &by, &bw, &bh);
+            int tx = bx + bw - g_fb.w / 40 - sz / 2, was = az_get(it);
+            touch(&s, tx, by + bh / 2, tx, by + bh / 2, 60);
+            int on = az_get(it);
+            touch(&s, tx, by + bh / 2, tx, by + bh / 2, 60);
+            if (on == was || az_get(it) != was) {
+                printf("no answer to a tap: %s\n", az_label(it));
+                ok = 0;
+            }
+            boxes++;
+            count += it == AZF_PHASE_METER_COUNT;
+        }
+        CHECK("Extras: a tap on each switch's box turns it, and again back", ok && boxes > 10 && count == 1);
+        az_defaults();
+    }
+
     /* ---- Reload: a press under a second restarts, one held a full second is taken back ---- */
     {
         open_full(&s);

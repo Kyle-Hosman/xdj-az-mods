@@ -207,6 +207,12 @@ AZ_FEATURE( VOCAL_IND_PREVIEW, "vocal-indicator-preview",    "Above Preview",   
  * usecase::phase_meter */
 AZ_FEATURE( PHASE_METER,       "phase-meter",                "Phase Meter",                EXTRAS,       AZ_ROW_TOGGLE,  0,                              36,
             .d.help = "Shows how the decks line up, above their waveforms.")
+/* the number beside each deck's ruler counts up in 8 bars from the track's first beat 1, with
+ * bar 1 marked in yellow on the ruler (phrase_marks.c); off = down to the next memory cue, as on
+ * the CDJ-3000. Read live. */
+AZ_FEATURE( PHASE_METER_COUNT, "phase-meter-8-bar-count",    "8-Bar Count",                PHASE_METER,  AZ_ROW_TOGGLE,  0,                              -1,
+            .d.help = "Counts 1.1 to 8.4 from the first beat, with a yellow mark every 8 bars.\nOff: bars "
+                      "left to the next memory cue.")
 /* 4 DECK: BROWSE's one-row deck strip in place of the two-row track info, and the lanes, their
  * waveforms and left panels taller in the space it frees (extras.c pl_tick4, ci_place) */
 AZ_FEATURE( COMPACT_INFO,      "compact-track-info",         "Compact Track Info",         EXTRAS,       AZ_ROW_TOGGLE,  0,                              -1,

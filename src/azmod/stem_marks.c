@@ -1002,6 +1002,7 @@ static void sm_serve(unsigned cid, unsigned h, unsigned media, const char *title
     __atomic_store_n(&g_sm_dirty, 1, __ATOMIC_RELEASE);
 }
 static void vx_poll(void);
+static void phr_poll(void);
 /* Preview Hot Cues (preview_hotcues.c, included at the end) ride this worker */
 static int ph_queued(void);
 static int ph_serve_one(FILE *lg);
@@ -1093,6 +1094,7 @@ static void *sm_worker(void *arg) {
         }
         sm_db_release_unused(lg);
         vx_poll(); /* Vocal Indicator (vocal_indicator.c, included by extras.c) */
+        phr_poll(); /* the Phase Meter's 8-bar count (phrase_marks.c, included by extras.c) */
         sm_work_one(lg);
     }
     return 0;

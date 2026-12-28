@@ -539,6 +539,17 @@ def vdanlz():
     yield "empty", anlz_file([pvdi(1024, b"")])
 
 
+@seed("phranlz")
+def phranlz():
+    grid = lambda n, num: (b"PQTZ", b"\0" * 8 + struct.pack(">I", n),
+                           b"".join(struct.pack(">HHI", (i + num - 1) % 4 + 1, 12000, 100 + 500 * i)
+                                    for i in range(n)))
+    yield "grid", anlz_file([(b"PPTH", b"\0" * 4, b"\0" * 8), grid(40, 1)])
+    yield "pickup", anlz_file([grid(16, 3)])
+    yield "nobeat1", anlz_file([grid(3, 2)])
+    yield "neither", anlz_file([(b"PPTH", b"\0" * 4, b"\0" * 8)])
+
+
 @seed("cmbrowse")
 def cmbrowse():
     mods = (b"Echo Out|audio|2019-09-14|1|1|1840\n"
