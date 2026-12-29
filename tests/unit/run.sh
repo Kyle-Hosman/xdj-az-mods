@@ -234,6 +234,8 @@
 #                (guest/azmod/hc_anlz.h)
 #   vdanlz       a track's vocal detection from its analysis file, plain or masked
 #                (guest/azmod/vd_anlz.h)
+#   phranlz      the Phase Meter's 8-bar count: a track's beat grid from its analysis file, which
+#                downbeats it marks and the bar and beat shown (guest/azmod/phr_anlz.h)
 #   stemsrc      a stems folder's recorded path and a tag edit (guest/azstem/stem_source_rule.h)
 #   pioneerdir   a stick's export folder, .PIONEER on HFS+ as EP147 decides (guest/azmod/pioneer_dir.h)
 #   smorder      the stem marks worker's order: the rows on screen first (stem_marks.c,
@@ -1759,6 +1761,12 @@ pm4_wiring() { # $1 = extras.c
         perl -0ne 'exit !/\n\s*else\n\s*pl_restore\(c\);/' <<<"$p" &&
         grep -q 'int on = want && j < 4 && s\[3\] > 40 && lane >= 0 && lane < 4' <<<"$p" ||
         { echo "FAIL  pm4 wiring: a moved panel, its children or its frame not put back"; return 1; }
+    # 8-Bar Count: the count, its marks and its file reads only with its switch on
+    grep -q 'return pm_on() && az_on(AZF_PHASE_METER_COUNT);' <<<"$(extract "$1" '^static int pm_count_on\(')" &&
+        extract "$1" '^static unsigned pm_phrases\(' | grep -q 'return pm_count_on() && pm_wpos(d, &wp) ?' &&
+        extract "$1" '^static void pm_row_label\(' | grep -q 'uint32_t cd = up ? pm_phrase_count(d) : pm4_cue(d);' &&
+        grep -q 'int on = pm_count_on();' guest/azmod/phrase_marks.c ||
+        { echo "FAIL  pm4 wiring: the 8-bar count shown or read without its setting"; return 1; }
     # Top rows: a deck's ruler only from its known phase
     p=$(extract "$1" '^static void pm4_paint_top\(')
     perl -0ne 'exit !/if \(pm_loaded\(d\) && pm_local_phase\(d, &oph\)\)\n\s*pm_ruler_at\(g, oph,/' <<<"$p" &&
@@ -1786,6 +1794,7 @@ mutate guest/azmod/extras.c "$d/ctl-notours.c" 's/if \(g_pl_box\[i\].mine && \*\
 mutate guest/azmod/extras.c "$d/ctl-topart.c" 's/            if \(art \|\| pl_stock\(x, 0, &slot\)\)\n                pl_yscale\(x, 1.0f\);\n//'
 mutate guest/azmod/extras.c "$d/ctl-toprow.c" 's/        if \(pm_loaded\(d\) && pm_local_phase\(d, &oph\)\)\n            pm_ruler_at\(g, oph,/        if (pm_local_phase(d, \&oph))\n            pm_ruler_at(g, oph,/'
 mutate guest/azmod/extras.c "$d/ctl-nocvt.c" 's/cvt == PM_COUNTDOWN_CTRL_VT &&\s*//'
+mutate guest/azmod/extras.c "$d/ctl-count.c" 's/return pm_count_on\(\) && pm_wpos/return pm_wpos/'
 mutate guest/azmod/extras.c "$d/ctl-near.c" 's/^#define PM_CUE_NEAR 15 /#define PM_CUE_NEAR 8 /m'
 mutate guest/azmod/extras.c "$d/ctl-nocdw.c" 's/            pl_move\(pl_kid\(fw, PM4_CDW_VT, 0\), meter \|\| \(mode != 2 && pm_on\(\) && g_pl_active\), -4000, 0, 0\);\n//'
 # ---------------------------------------------------------------- drum roll tile 8 (validated chain)
@@ -2680,6 +2689,7 @@ menu_variant "$d/src-ctl-reloadkeep" menu_full.c
 menu_variant "$d/src-ctl-nofling" menu_full.c
 menu_variant "$d/src-ctl-nocatch" menu_full.c
 menu_variant "$d/src-ctl-noput" menu_full.c
+menu_variant "$d/src-ctl-choice" azfeatures.c
 # control 1: the old scale-down path (the left list divides its space by every entry, mods' included)
 mutate guest/azmod/menu_full.c "$d/src-ctl-shrink/menu_full.c" 's/        n \+= !item_is_registered\(t\[k\]\);/        n += 1;/'
 # control 1b: the same for the compact list's budget (it moved the Updates screen too)
@@ -2696,6 +2706,9 @@ mutate guest/azmod/menu_full.c "$d/src-ctl-nofling/menu_full.c" 's/        glide
 mutate guest/azmod/menu_full.c "$d/src-ctl-nocatch/menu_full.c" 's/c_press\(tx, ty, caught \? -1 : ctl, false, g_rscroll\);/c_press(tx, ty, ctl, false, g_rscroll);/'
 # control 6: choosing another pane keeps the right pane's offset and glide
 mutate guest/azmod/menu_full.c "$d/src-ctl-noput/menu_full.c" 's/    if \(it != s->left_sel\)\n        c_glide_put\(&g_rgl, &g_rglpx, &g_rscroll, 0\);\n//'
+# control 6b: a choice in Extras' pane, which has no buttons for one there: its box is dead to a tap
+cp guest/azmod/azfeatures.c "$d/src-ctl-choice/"
+mutate guest/azmod/features.def "$d/src-ctl-choice/features.def" 's/("phase-meter-8-bar-count",\s+"8-Bar Count",\s+PHASE_METER,\s+)AZ_ROW_TOGGLE,(\s+0,\s+-1,)/${1}AZ_ROW_CHOICE,$2 .d.choices = AZ_CHOICES("Off", "On"),/'
 # control 7: Reload held to the 400 ms of every other control
 mutate guest/azmod/menu_full.c "$d/src-ctl-reload400/menu_full.c" 's/bool reload = g_rdrag\.ctl >= 0 && /bool reload = 0 \&\& g_rdrag.ctl >= 0 \&\& /'
 # control 8: a Reload press held a full second still restarts
@@ -2705,7 +2718,7 @@ $CC -w -Iguest/azmod -Dmain=lanetest_main -Dazmod_ttf_menu=lanetest_ttf_menu -Da
     -Dazcm_screen_input=lanetest_azcm_screen_input -Dazcm_screen_enter=lanetest_azcm_screen_enter \
     -Dazmod_dm_on=lanetest_dm_on -Dazmod_dm_map=lanetest_dm_map -Dazmod_dm_key=lanetest_dm_key \
     -c -o "$d/stubs.o" guest/azmod/lanetest.c
-for v in real ctl-shrink ctl-shrinkc ctl-footer ctl-offscreen ctl-dragtoggle ctl-nofling ctl-nocatch ctl-noput ctl-reload400 ctl-reloadkeep; do
+for v in real ctl-shrink ctl-shrinkc ctl-footer ctl-offscreen ctl-dragtoggle ctl-nofling ctl-nocatch ctl-noput ctl-choice ctl-reload400 ctl-reloadkeep; do
     $CC -std=gnu11 -O1 -w -Iguest/azmod -I$T -DMENU_C="\"$d/src-$v/menu.c\"" -DCM_CATALOG="\"$d/catalog-$v\"" \
         -o "$d/$v" $T/menuscroll_test.c "$d/stubs.o"
 done
@@ -3521,6 +3534,22 @@ for v in real ctl-nomask ctl-hopbit ctl-count ctl-level ctl-colmax ctl-wavedx ct
     $CC "${CFLAGS[@]}" -I$T -DVDANLZ_HDR="\"$d/$v.h\"" -o "$d/$v" $T/vdanlz_test.c
 done
 suite "vocal detection from analysis files" "$d/real"
+# Phase Meter: a track's beat grid from its analysis file, and the 8-bar count over it
+d="$OUT/phranlz"; mkdir -p "$d"
+cp guest/azmod/phr_anlz.h "$d/real.h"
+mutate "$d/real.h" "$d/ctl-back.h"    's/if \(i && ms\[i\] < ms\[i - 1\]\)/if (0)/'
+mutate "$d/real.h" "$d/ctl-first.h"   's/t->first = first;/t->first = 0;/'
+mutate "$d/real.h" "$d/ctl-round.h"   's/lround\(\(double\) \(b - \(long\) t->first\) \/ 4\)/(b - (long) t->first) \/ 4/'
+mutate "$d/real.h" "$d/ctl-nophase.h" 's/lround\(idx - phase\)/lround(idx)/g'
+mutate "$d/real.h" "$d/ctl-bar0.h"    's/\(n % PHR_LEN\) \+ 1/(n % PHR_LEN)/'
+mutate "$d/real.h" "$d/ctl-nowrap.h"  's/\(n % PHR_LEN\) \+ 1/n + 1/'
+mutate "$d/real.h" "$d/ctl-len.h"     's/#define PHR_LEN 8/#define PHR_LEN 7/'
+mutate "$d/real.h" "$d/ctl-park.h"    's/#define PHR_EARLY 0\.05/#define PHR_EARLY 0.0/'
+mutate "$d/real.h" "$d/ctl-pre.h"     's/return n < 0 \? 0 :/return n < 0 ? 1 :/'
+for v in real ctl-back ctl-first ctl-round ctl-nophase ctl-bar0 ctl-nowrap ctl-len ctl-pre ctl-park; do
+    $CC "${CFLAGS[@]}" -I$T -DPHRANLZ_HDR="\"$d/$v.h\"" -o "$d/$v" $T/phranlz_test.c -lm
+done
+suite "phase meter 8-bar count" "$d/real"
 # A stems folder's recorded path and a tag edit
 d="$OUT/stemsrc"; mkdir -p "$d"
 cp guest/azstem/stem_source_rule.h "$d/real.h"
@@ -4423,6 +4452,7 @@ control "menu scroll: a drag still fires the control under it" "$OUT/menuscroll/
 control "menu scroll: a lift never flings" "$OUT/menuscroll/ctl-nofling"
 control "menu scroll: a finger on a flinging list fires the control under it" "$OUT/menuscroll/ctl-nocatch"
 control "menu scroll: another pane keeps the right pane's offset and glide" "$OUT/menuscroll/ctl-noput"
+control "menu scroll: a choice among the switches of Extras" "$OUT/menuscroll/ctl-choice"
 control "menu Reload: a press over 400 ms is taken back" "$OUT/menuscroll/ctl-reload400"
 control "menu Reload: a press held a full second still restarts" "$OUT/menuscroll/ctl-reloadkeep"
 control "menu tall rows: no row is ever tall" "$OUT/menutall/ctl-notall"
@@ -4608,6 +4638,7 @@ control "phase meter countdown: bars and beat without the minus one" "$OUT/pm4/c
 control "phase meter countdown: a value past 256 printed as a count" "$OUT/pm4/ctl-nonone"
 control "pm4 wiring: the countdown block not checked"                pm4_wiring "$OUT/pm4/ctl-nocvt.c"
 control "pm4 wiring: red only from two bars"                         pm4_wiring "$OUT/pm4/ctl-near.c"
+control "pm4 wiring: the 8-bar marks drawn without their setting"    pm4_wiring "$OUT/pm4/ctl-count.c"
 control "pm4 wiring: EP147's countdown never moved back"             pm4_wiring "$OUT/pm4/ctl-nocdw.c"
 control "pm4 wiring: the band on a table it does not fit"            pm4_wiring "$OUT/pm4/ctl-topfit.c"
 control "pm4 wiring: BrowseView read without its tracking"           pm4_wiring "$OUT/pm4/ctl-cibvgate.c"
@@ -4900,6 +4931,15 @@ control "vocal indicator: a level above 4 is drawn"                     "$OUT/vd
 control "vocal indicator: a column shows its last frame, not its strongest" "$OUT/vdanlz/ctl-colmax"
 control "vocal indicator: the waveform strip ignores where the playhead is" "$OUT/vdanlz/ctl-wavedx"
 control "export folder: the first mount of a mount point counts"   "$OUT/pioneerdir/ctl-first"
+control "phrase marks: a grid whose time runs back is read"         "$OUT/phranlz/ctl-back"
+control "phrase marks: a pickup counted as the first bar"           "$OUT/phranlz/ctl-first"
+control "phrase marks: a beat off the grid moves the bar"           "$OUT/phranlz/ctl-round"
+control "phrase marks: counted from the playhead, not its bar"      "$OUT/phranlz/ctl-nophase"
+control "phrase marks: the first bar counted as zero"               "$OUT/phranlz/ctl-bar0"
+control "phrase marks: the count goes on past eight"                "$OUT/phranlz/ctl-nowrap"
+control "phrase marks: seven bars"                                  "$OUT/phranlz/ctl-len"
+control "phrase marks: parked just before a beat counts the last one" "$OUT/phranlz/ctl-park"
+control "phrase marks: a count before the first beat 1"             "$OUT/phranlz/ctl-pre"
 control "vocal source: rekordbox over the stems"                    "$OUT/vdanlz/ctl-rbfirst"
 control "vocal source: no rekordbox without stems"                  "$OUT/vdanlz/ctl-norb"
 control "vocal stems: level from single peaks, no fade"              "$OUT/vdanlz/ctl-stempeak"

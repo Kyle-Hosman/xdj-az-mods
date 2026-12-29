@@ -114,6 +114,7 @@ to the settings partition.
 | `beat_fx_panel.c` | Beat FX panel hooks; the X-PAD parameter row that follows the drum roll finger zone |
 | `beat_jump.c` | "Beat Jump 2 First": swaps the jump sizes of the two BEAT JUMP pad pages |
 | `extras.c` | Hide Track Title, Phase Meter and Phase Layout |
+| `phrase_marks.c` | Part of `extras.c`: the Phase Meter's yellow mark every 8 bars and its bar count, from the track's beat grid (`phr_anlz.h`) |
 | `vinyl_brake.c`, `vinyl_slider.c` | Stepless vinyl brake: setter hook and the SHORTCUT slider |
 | `source_list_entry.c` | The native MOD MENU row in EP147's SOURCE list |
 | `banner.c` | Text in EP147's own caution strip and box |
