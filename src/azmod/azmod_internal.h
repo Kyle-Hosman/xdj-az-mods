@@ -229,6 +229,7 @@ static _Atomic unsigned g_kn_eaten;
 
 static void install_srcrow_hook(void);
 
+#include "view_top.h"
 #include "ep_mem.h" /* own_q / img_q / own_str / wref: how azmod reads EP147's memory */
 static int install_compdtor_hook(void); /* azmod.c: juce::Component destructor -> wref */
 static void ep_img_init(void);          /* azmod.c: EP147 image bounds for img_q */
@@ -324,6 +325,13 @@ static int dg_slip_enum;
 static _Atomic int g_true_mode;
 
 static int drum_mode_is_slip(int d, int ld);
+
+/* the Sampler (sampler_pads.c): its own switch, page gate, pad handler and LED writer */
+static _Atomic int g_smp_arm;
+static int sampler_page(int d, int ld);
+static void erp_pads_sampler(uint8_t *eb, int ld, int off, unsigned padbits, unsigned rise8,
+                             int crc_in);
+static void sampler_leds(unsigned char *pb, int ld);
 
 static void drum_disarm_all(const char *why);
 

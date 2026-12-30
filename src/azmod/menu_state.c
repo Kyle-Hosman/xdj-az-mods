@@ -91,6 +91,10 @@ static bool c_back_to_extras(azmod_state *s) {
     return true;
 }
 bool azmod_back(azmod_state *s) {
+    if (s->slider_held) { /* BACK lets go of a held slider, and no more */
+        azmod_slider_drop(s);
+        return true;
+    }
     if (g_docked && s->menu_focused && s->mode != AZ_CLOSED) {   /* full-screen menu */
         if (s->mode == AZ_COLOR_PICK) {
             s->mode = AZ_COLORS;
@@ -134,6 +138,7 @@ bool azmod_back(azmod_state *s) {
     case AZ_OVERLAYS:
     case AZ_CLOCK:
     case AZ_BROWSE_VIEW:
+    case AZ_VOCAL_IND:
         s->menu_sel = sub_head(s->mode);
         s->mode = AZ_OPEN;
         return true;

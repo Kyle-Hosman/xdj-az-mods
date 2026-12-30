@@ -72,10 +72,10 @@ decides, so which one is used is not defined.
 | When | What the deck does |
 |---|---|
 | No `DRUM ROLLS/` found yet | searches every 5 seconds |
-| `DRUM ROLLS/` found | records which of `Bank 1` to `Bank 4` exist |
+| `DRUM ROLLS/` found | records which of `Bank 1` to `Bank 4` hold a usable sample (a `.wav` or `.ogg` whose name has a role) |
 | After that, once a second | checks that the folder is still there and still the same folder (same device and inode) |
 | USB removed, or another USB in its place (even at the same mount path) | searches again at once and records the banks again |
-| A `Bank N` folder added or removed while the USB stays in | the recorded list is not refreshed until the USB is reinserted or the deck software restarts. The list only drives the "no samples" message below: loading a bank looks its folder up by name at that moment, so a bank added later still loads when it is selected |
+| A `Bank N` folder added or removed while the USB stays in | the recorded list is not refreshed until the USB is reinserted or the deck software restarts. The list drives the "no samples" message below and the Bank row: a bank outside it is grayed and cannot be selected; the selected bank stays selected, grayed, when it goes missing |
 
 ### Which bank
 
@@ -84,8 +84,12 @@ Bank 1. The choice is saved as `drum-roll-bank` in `azmod.conf` (`0` = Bank 1 to
 Bank 4; see [MOD-MENU-KEYS.md](MOD-MENU-KEYS.md)), and is also written one-hot to
 positions 7 to 10 of `azmod.cfg` line 1 (see [USB-STICK.md](USB-STICK.md#azmodcfg)).
 
-When no `Bank N` folder was found (or no `DRUM ROLLS/` at all), the Drum Roll row reads "Drum Roll - no samples on
+When no `Bank N` folder with a usable sample was found (or no `DRUM ROLLS/` at all), the Drum Roll row reads "Drum Roll - no samples on
 USB" and its page shows "No drum roll samples on this USB."
+
+The Bank row grays a bank that is not on the USB (its folder is missing, or holds no usable
+sample) and does not select it. A selected bank that goes missing stays selected, shown
+grayed.
 
 ## When samples load
 

@@ -518,6 +518,11 @@ int ioctl(int fd, unsigned long req, ...) {
                     pb[7 * 4 + 1] = on ? 0xFF : 0x00;
                     pb[7 * 4 + 2] = 0x00;
                     wrote = 1;
+                } else if (sampler_page(d, ld)) {
+                    /* The Sampler's page, decided as the pad path decides it (drum roll
+                     * first, then the Sampler's own gate). */
+                    sampler_leds(f + ERP_LED_PAD_OFF + d * 0x38, ld);
+                    wrote = 1;
                 }
 
                 /* Stems surface only from here on. A deck without stems engaged is
@@ -1560,8 +1565,9 @@ static void erp_side(uint8_t *eb, int d, int crc_in) {
     if (rise8)
         g_dbg_padrise[d] = rise8;
     g_dbg_padbits[d] = padbits;
-    /* Pads belong to drum roll in SLIP LOOP with the mod on, to stems when stems are engaged
-     * and this deck shows the stems page; every other pad mode stays native. */
+    /* Pads belong to drum roll in SLIP LOOP with the mod on, to the Sampler in KEY SHIFT with
+     * the Sampler on, to stems when stems are engaged and this deck shows the stems page; every
+     * other pad mode stays native. */
 #ifdef AZMOD_PROBES
     {
         static unsigned last_hi[AZMOD_PAD_DECKS];
@@ -1581,12 +1587,23 @@ static void erp_side(uint8_t *eb, int d, int crc_in) {
     unsigned fxrise = 0;
     const int drum = __atomic_load_n(&g_drum_arm, __ATOMIC_RELAXED) && drum_mode_is_slip(d, ld);
     erp_drum_hold(d, ld, drum, rise8);
+    /* the Sampler's own gate: on, and EP147 on KEY SHIFT */
+    const int smp = !drum && sampler_page(d, ld);
+    static unsigned smp_held[AZMOD_PAD_DECKS];
+    smp_held[d] = smp_pads_held(smp_held[d], padbits, smp);
     if (drum)
         erp_pads_drum_roll(eb, d, ld, off, mode_off, padbits, rise8, crc_in);
+    else if (smp)
+        erp_pads_sampler(eb, ld, off, padbits, rise8, crc_in);
     else if (__atomic_load_n(&g_erp_active[ld], __ATOMIC_RELAXED) && stems_page(d, ld)) {
         erp_pads_stems(eb, ld, off, padbits, rise8, fxpads, crc_in);
         if (fxpads)
             fxrise = (rise8 >> 4) & 0x0Fu;
+    }
+    /* A pad the Sampler took and still held after its page: EP147 does not see it. */
+    if (!smp && smp_held[d] && crc_in) {
+        eb[off] &= (uint8_t) ~smp_held[d];
+        frame_crc_stamp(eb, 28);
     }
     /* Every frame, whatever the pads do now: a held FX pad's release must reach the effect it
      * started. The clock is read only while a press is new or held. */

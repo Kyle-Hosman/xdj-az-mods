@@ -472,7 +472,9 @@ static void vx_strip(void *g, int x, int y, int w, int h, const uint8_t *col) {
 /* gui::waveform::DeckInfoFieldWidget and the DeckInfo{2,4}DeckFieldWidget inside it: containers
  * as wide as the deck info area (584 px) that draw nothing themselves, only their panels. A
  * panel (DeckInfo{2,4}DeckWidget) is as wide too but paints its own background in x 0..172 only
- * (its body and the divider at 170, EP147's paint and extras.c pl_panel_paint_hook alike). */
+ * (its body and the divider at 170, EP147's paint and extras.c pl_panel_paint_hook alike).
+ * gui::waveform::FxWidget (PL_FXSIDE_VT) keeps the open Beat FX panel's bounds while collapsed:
+ * only its button moves and its body narrows, to width 0, so it counts by those children too. */
 #define VX_DIF_VT EP_2d0b700
 #define VX_DIF2_VT EP_2cee580
 #define VX_DIF4_VT EP_2cfe3a8
@@ -489,8 +491,8 @@ static void vx_cut_rect(const int cr[4], int px, int *xa, int *xb) {
     }
 }
 /* Narrow [*xa, *xb) of the strip at row y to what component c (visible) leaves of it: whatever
- * c draws left of the playhead px moves the start, right of it the end. The deck info
- * containers draw nothing of their own and a panel only its 172 px: both are looked into (up
+ * c draws left of the playhead px moves the start, right of it the end. The deck info and
+ * Beat FX containers draw nothing of their own and a panel only its 172 px: all are looked into (up
  * to `deep` levels) for what their children draw; anything else counts by its bounds. */
 static void vx_cut(uintptr_t c, int y, int px, int *xa, int *xb, int deep) {
     int cr[4];
@@ -498,7 +500,7 @@ static void vx_cut(uintptr_t c, int y, int px, int *xa, int *xb, int deep) {
         cr[1] >= y + VX_H || cr[1] + cr[3] <= y || cr[0] >= *xb || cr[0] + cr[2] <= *xa)
         return;
     uintptr_t v = vx_full_vt(c);
-    int container = v == VX_DIF_VT || v == VX_DIF2_VT || v == VX_DIF4_VT;
+    int container = v == VX_DIF_VT || v == VX_DIF2_VT || v == VX_DIF4_VT || v == PL_FXSIDE_VT;
     int panel = v == KT_DI2_VT || v == KT_DI4_VT;
     if (deep <= 0 || !(container || panel)) {
         vx_cut_rect(cr, px, xa, xb);

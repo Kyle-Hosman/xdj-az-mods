@@ -638,6 +638,8 @@ static void hook_pbi(void *self, void *buf, void *midi) {
             }
         }
         drum_mix_block(slot, chans, nch, ns, dsrc);
+        /* Sampler one-shots: additive like the roll, on a playing, paused or empty deck. */
+        smp_mix_block(slot, chans, nch, ns);
     }
 
     /* Deck mute: zero this deck's buffer before the mixer reads it (memset only,

@@ -36,7 +36,8 @@ static const char *SCHEMA =
     "isHotCueAutoLoadOn,analysisDataFilePath,analysedBits,masterDbId,masterContentId,contentLink);"
     "CREATE TABLE playlist(playlist_id INTEGER PRIMARY KEY, sequenceNo, name, image_id, attribute,"
     " playlist_id_parent);"
-    "CREATE TABLE playlist_content(playlist_id, content_id, sequenceNo);";
+    "CREATE TABLE playlist_content(playlist_id, content_id, sequenceNo);"
+    "CREATE TABLE history_content(history_id, content_id, sequenceNo);";
 
 static void trk(struct cp_trk *t, const char *path, const char *title, int node) {
     memset(t, 0, sizeof *t);

@@ -260,6 +260,16 @@ uploaded(){   # $1 req  $2 server  $3 its id  $4 job
     rm -f $D/job; log "canceled during upload: $4"; return 1
 }
 
+# ---- a track's audio to the app
+# Prints the HTTP code (000 when there was no answer). -g: without it curl reads [ ] { } in
+# the name after -T as a set of files, as it does in a URL, and a file name may hold them.
+put_audio(){   # $1 host:port  $2 its id  $3 job  $4 the file
+    rm -f $D/put.out
+    curl -sS -g -m 900 --speed-limit 2000 --speed-time 30 \
+         -H "$(az "$2" PUT "/v1/jobs/$3/audio" "$(wc -c < "$4" | tr -d ' ')")" -T "$4" -o $D/put.out \
+         -w '%{http_code}' "http://$1/v1/jobs/$3/audio" 2>>$LOG
+}
+
 # ---- one request: advance it as far as it can go now. 0 = keep, 1 = finished
 step(){   # $1 stick  $2 req  $3 server  $4 token  $5 computer name  $6 its id
     # sh variables are global unless declared: a name used here (such as r, the response)
@@ -311,9 +321,7 @@ step(){   # $1 stick  $2 req  $3 server  $4 token  $5 computer name  $6 its id
     fi
     if [ "$(kv "$R" up)" != 1 ]; then
         cand 5 "Sending to $pc: $t"; progress "$cid" 0 up
-        code=$(curl -sS -m 900 --speed-limit 2000 --speed-time 30 \
-                 -H "$(az "$sid" PUT "/v1/jobs/$job/audio" "$(wc -c < "$src" | tr -d ' ')")" -T "$src" -o $D/put.out \
-                 -w '%{http_code}' "http://$S/v1/jobs/$job/audio" 2>>$LOG)
+        code=$(put_audio "$S" "$sid" "$job" "$src")
         case "$code" in
             200) uploaded "$R" "$S" "$sid" "$job" || return 1; log "uploaded $job" ;;
             404) setkv "$R" job ""; log "job $job gone before upload: resubmit"; return 0 ;;
@@ -354,7 +362,7 @@ step(){   # $1 stick  $2 req  $3 server  $4 token  $5 computer name  $6 its id
     ok=1
     while read -r n sz; do
         case "$n" in ""|.*|*/*) ok=0; break ;; esac
-        curl -sS -f -m 600 -H "$(az "$sid" GET "/v1/jobs/$job/files/$n" "")" -o "$P/$n.tmp" "http://$S/v1/jobs/$job/files/$n" 2>>$LOG || { ok=0; break; }
+        curl -sS -g -f -m 600 -H "$(az "$sid" GET "/v1/jobs/$job/files/$n" "")" -o "$P/$n.tmp" "http://$S/v1/jobs/$job/files/$n" 2>>$LOG || { ok=0; break; }
         [ "$(wc -c < "$P/$n.tmp" | tr -d ' ')" = "$sz" ] || { log "size mismatch $n"; ok=0; break; }
         mv "$P/$n.tmp" "$P/$n"
     done < $D/files

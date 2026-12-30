@@ -1274,6 +1274,13 @@ static int title_grid_alive(long g) {
  * its own cache entry. The arm is exclusive to one deck, so one table slot is
  * unambiguous. The latch edge raises g_caption_repaint; the rtick drain re-runs
  * the writer so the flip is live without a page change. */
+/* EP147 reads a fixed 0x2c0 bytes from the SLIP LOOP slot whatever the image's length, so each
+ * strip pointed there must be at least that long (caption_strips.h pads them with zeros). */
+#define CAPTION_SLIP_READ 0x2c0
+_Static_assert(sizeof g_caption_drumroll_png >= CAPTION_SLIP_READ,
+               "EP147 reads 0x2c0 bytes from the SLIP LOOP caption pointer");
+_Static_assert(sizeof g_caption_sliploop_png >= CAPTION_SLIP_READ,
+               "EP147 reads 0x2c0 bytes from the SLIP LOOP caption pointer");
 static void caption_pointer_set(int armed) {
     unsigned long p =
         armed ? (unsigned long) g_caption_drumroll_png : (unsigned long) g_caption_sliploop_png;

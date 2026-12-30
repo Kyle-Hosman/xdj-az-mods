@@ -544,6 +544,8 @@ fail:
 /* Drum-roll sampler: included here because it uses is_dir, logln and
  * decode_ogg_stereo_44100. */
 #include "drumroll.c"
+/* The Sampler: after drumroll.c, whose stick search, decoders and quiesce it uses. */
+#include "sampler.c"
 
 static void *dth_prog(void *arg) {
     pjob_t *j = arg;

@@ -16,6 +16,15 @@ static inline int cn_take(int clock_on, int icon, int label_ok) {
     return clock_on && label_ok && icon == 0;
 }
 
+/* 1: the Clock is on screen (drawn, its tap target live, its Timer popup allowed); 0: nothing of
+ * it shows. It needs the Clock on and a readout rect to draw in, and the title row free of the
+ * Playlist Editing buttons: NEW PLAYLIST's naming bar (CANCEL, CREATE or RENAME) and the SELECT
+ * PLAYLIST banner (UNDO, DONE) put their buttons at the top right, where the readout is, so while
+ * either is up the Clock gives way and every tap there reaches the button. */
+static inline int cn_shown(int clock_on, int rect_set, int naming_bar, int select_banner) {
+    return clock_on && rect_set && !naming_bar && !select_banner;
+}
+
 /* A screen rect packed for one atomic word: x, y, w, h as 16 bits each; 0 = none. Only a rect
  * on the screen (0 <= x, y; 0 < w, h; all below 4096) packs. */
 static inline uint64_t cn_rect_pack(int x, int y, int w, int h) {

@@ -122,7 +122,11 @@ int main(void) {
     CHECK("turned off, no answer yet: \"Turning off...\", not \"after Reload\"",
           !strcmp(cm_state_text(&g_mod, buf, sizeof buf, &col), "Turning off..."));
     cm_pend_set("testmod", 1);
+    /* cmlayout-golden.sh's page() draws over a thousand layouts, seconds on a busy machine: this tap does not
+     * run out while they are drawn, and the check has a tap of its own */
+    g_cm_flip.at = cm_ms() + 600000;
     page(AZCM_DISABLED, "Disabled");
+    g_cm_flip.at = cm_ms() ? cm_ms() : 1;
     CHECK("turned on, no answer yet: \"Turning on...\"", !strcmp(cm_state_text(&g_mod, buf, sizeof buf, &col), "Turning on..."));
     snprintf(g_cm_flip.id, sizeof g_cm_flip.id, "othermod");
     CHECK("another mod's tap leaves this one's text", !strcmp(cm_state_text(&g_mod, buf, sizeof buf, &col), "Enabled after Reload."));

@@ -169,6 +169,12 @@
 #                Beat Sync on a paused / empty / playing deck, the grid's sample rate measured
 #                from its tempo field and converted to the playhead base, its grid never read
 #                torn (guest/azstem/drumroll.c)
+#   sampler      the Sampler's audio: pad1..pad8 by exact name, bank discovery and choice, retrigger and
+#                overlap, off frees and never fires old presses, swap vs the audio thread, flusher /
+#                audio / bus threads together (guest/azstem/sampler.c)
+#   sampler pads the Sampler's pad page only on EP147's fresh KEY SHIFT, its LEDs, its tiles
+#                (SAMPLE 1..8 in the LED's own color, one source with the LED frame) and the Mod
+#                Menu bank rows' missing banks (guest/azmod/sampler_pads.h, bank_avail.h)
 #   ogg decode   decode_ogg_stereo_44100: the resample fallback and the length cap
 #                (guest/azstem/stem_playback.c)
 #   hookreloc    adrp re-encoded only within +-4 GB, else materialized (MOVZ/MOVK) to the same page;
@@ -194,6 +200,7 @@
 #   redirect-lint  code/vtable redirects only through those ordered installers (redirect-lint.sh)
 #   hookorder    azmod's installers run from its constructor, before azm_hooks_go_late, and the
 #                overlay thread installs nothing (hookorder-lint.sh)
+#   azrs put     the helper sends a track whose file name holds [ ] { } (azrs.sh)
 #   logcap       /tmp appends rotate past a cap; crash log byte cap; azrs log (azlogcap.h, crash_guards.c, azrs.sh)
 #   logcap-lint  every append-mode open in azmod/azstem is capped (logcap-lint.sh)
 #   azspawn      helpers start via posix_spawn, argv only, LD_PRELOAD cleared, quiet (guest/common/azspawn.h)
@@ -238,6 +245,8 @@
 #   pioneerdir   a stick's export folder, .PIONEER on HFS+ as EP147 decides (guest/azmod/pioneer_dir.h)
 #   smorder      the stem marks worker's order: the rows on screen first (stem_marks.c,
 #                preview_hotcues.c)
+#   smtitle      a painting label is a track title of the two-pane track pane, or is not
+#                (stem_marks.c sm_title_prep)
 #   stem fx      Stem FX (pads 5-8): echo out and brake rendered from the stem and the press alone,
 #                the press state between the panel-bus writer and the audio readers (TSan),
 #                tap latches / hold is momentary (guest/azstem/stem_fx.h, guest/azmod/stem_fx_pads.h)
@@ -747,13 +756,15 @@ suite "clock_tz" "$d/real/t" $T/fixtures/zoneinfo
 # the Clock in the place of EP147's status bar readout: guest/azmod/clock_native.h, and copies
 # with one rule broken
 d="$OUT/clocknative"
-for v in real ctl-rec ctl-unknown ctl-label ctl-origin; do mkdir -p "$d/$v"; done
+for v in real ctl-rec ctl-unknown ctl-label ctl-origin ctl-naming ctl-banner; do mkdir -p "$d/$v"; done
 cp guest/azmod/clock_native.h "$d/real/"
 mutate "$d/real/clock_native.h" "$d/ctl-rec/clock_native.h"     's/return clock_on && label_ok && icon == 0;/return clock_on \&\& label_ok \&\& icon != -1;/'
 mutate "$d/real/clock_native.h" "$d/ctl-unknown/clock_native.h" 's/return clock_on && label_ok && icon == 0;/return clock_on \&\& label_ok \&\& icon < 1;/'
 mutate "$d/real/clock_native.h" "$d/ctl-label/clock_native.h"   's/return clock_on && label_ok && icon == 0;/return clock_on \&\& icon == 0;/'
 mutate "$d/real/clock_native.h" "$d/ctl-origin/clock_native.h"  's/    if \(x < 0 \|\| y < 0 \|\| w <= 0/    if (x <= 0 || y <= 0 || w <= 0/'
-for v in real ctl-rec ctl-unknown ctl-label ctl-origin; do
+mutate "$d/real/clock_native.h" "$d/ctl-naming/clock_native.h"  's/!naming_bar \&\&/!(naming_bar \&\& 0) \&\&/'
+mutate "$d/real/clock_native.h" "$d/ctl-banner/clock_native.h"  's/!select_banner;/!(select_banner \&\& 0);/'
+for v in real ctl-rec ctl-unknown ctl-label ctl-origin ctl-naming ctl-banner; do
     $CC "${CFLAGS[@]}" -I"$d/$v" -I$T -o "$d/$v/t" $T/clocknative_test.c
 done
 suite "clock native" "$d/real/t"
@@ -1688,6 +1699,33 @@ elif mpgate_wiring guest/azmod/menu_popup.c; then
     echo "PASS  menu first button: mp_click_hook refuses through mp_b1_refused"
 else failures=$((failures + 1)); fi
 mutate guest/azmod/menu_popup.c "$d/ctl-nogate.c" 's/clicked == k1 && mp_b1_refused\(type\)/clicked == k1/'
+# ---------------------------------------------------------------- MENU panel: MAKE STEMS or CANCEL STEMS
+# mpstems_wiring: every layout of mp_place_stems that shows the stems button labels it for this
+# row first (MAKE STEMS, or CANCEL STEMS for a queued row), with Playlist Editing on or off, so
+# the label and what a click does agree in both.
+d="$OUT/mpstems"
+mkdir -p "$d"
+mpstems_wiring() { # $1 = menu_popup.c -> 0 when no layout shows the button without labeling it
+    local body shown labeled
+    body=$(extract "$1" '^static void mp_place_stems\(uintptr_t c\) \{')
+    shown=$(grep -c 'g_mp_bs_on = 1;' <<<"$body")
+    labeled=$(grep -c -E 'mp_(show_stems|stems_label)\(bs, &sn\);' <<<"$body")
+    [ "$shown" -ge 2 ] ||
+        { echo "FAIL  menu stems button: expected two layouts in mp_place_stems, found $shown"; return 1; }
+    [ "$shown" = "$labeled" ] ||
+        { echo "FAIL  menu stems button: $shown layouts show the button, $labeled label it"; return 1; }
+    extract "$1" '^static void mp_show_stems\(' | grep -q 'mp_stems_label(bs, sn);' ||
+        { echo "FAIL  menu stems button: mp_show_stems does not label the button"; return 1; }
+}
+echo "=== menu stems button wiring ==="
+if ! plain_only "menu stems button wiring"; then :
+elif mpstems_wiring guest/azmod/menu_popup.c; then
+    echo "PASS  menu stems button: both layouts label it for the row"
+else failures=$((failures + 1)); fi
+# control 1: the centered layout shows the button as it is (the behavior before)
+mutate guest/azmod/menu_popup.c "$d/ctl-centered.c" 's/\n        mp_stems_label\(bs, &sn\);//'
+# control 2: the fixed-slot layout's helper skips the label
+mutate guest/azmod/menu_popup.c "$d/ctl-fixed.c" 's/\n    mp_stems_label\(bs, sn\);//'
 # ---------------------------------------------------------------- phase meter 4 DECK
 # guest/azmod/extras.c: the countdown text (pm_cd_fmt, extracted and run), and the wiring of the
 # 4 DECK strips: the master's ruler only from a known master phase and never in the master's
@@ -1754,6 +1792,11 @@ pm4_wiring() { # $1 = extras.c
         grep -q 'if (g_pl_box\[i\].mine && \*(volatile int \*) (o + OD_RENDER_H) == g_pl_box\[i\].mine)' <<<"$p" &&
         grep -q 'int still = g_pl_box\[i\].h && \*(volatile int \*) (box + 0x2c) == g_pl_box\[i\].h;' <<<"$p" ||
         { echo "FAIL  pm4 wiring: a lane's render height uncapped, or EP147's own geometry overwritten"; return 1; }
+    # the playhead's x is EP147's own: never written from what was remembered, resized or put back
+    ! grep -q 'pl_bounds(c, cb\[0\], cb\[1\], cb\[2\], h);' <<<"$p" &&
+        perl -0ne 'exit !/else if \(cv == PM_PLAYHEAD_VT\)[^;]*pl_move\(c, 1, 0, 0, h - cb\[3\]\);/s' <<<"$p" &&
+        perl -0ne 'exit !/== PM_PLAYHEAD_VT\)\n\s*pl_move\(c, 0, 0, 0, 0\);/' <<<"$p" ||
+        { echo "FAIL  pm4 wiring: the playhead's remembered column written over EP147's"; return 1; }
     p=$(extract "$1" '^static void pl_squeeze\(')
     perl -0ne 'exit !/if \(!on\) \{\n\s*if \(art \|\| pl_stock\(x, 0, &slot\)\)\n\s*pl_yscale\(x, 1.0f\);\n\s*pl_restore\(x\);/' <<<"$p" &&
         perl -0ne 'exit !/\n\s*else\n\s*pl_restore\(c\);/' <<<"$p" &&
@@ -1782,6 +1825,8 @@ mutate guest/azmod/extras.c "$d/ctl-collapse.c" 's/pl_bounds\(c, x, b\[1\] \+ dy
 mutate guest/azmod/extras.c "$d/ctl-ksdeck.c" 's/if \(!par \|\| \*\(volatile int \*\) \(par \+ KT_DI_DECK\) != d\)/if (!par)/'
 mutate guest/azmod/extras.c "$d/ctl-paint.c" 's/ \|\| h == PL_PANEL_H \|\| h < 40\) \{/ || h < 40) {/'
 mutate guest/azmod/extras.c "$d/ctl-rcap.c" 's/    if \(render > dwh - CI_RENDER_LESS\)\n        render = dwh - CI_RENDER_LESS;\n//'
+mutate guest/azmod/extras.c "$d/ctl-phx.c" 's/pl_move\(c, 1, 0, 0, h - cb\[3\]\);/pl_bounds(c, cb[0], cb[1], cb[2], h);/'
+mutate guest/azmod/extras.c "$d/ctl-phback.c" 's/if \(still && cb && [^\n]*PM_PLAYHEAD_VT\)\n[^\n]*\n\s*else if \(still\)/if (still)/'
 mutate guest/azmod/extras.c "$d/ctl-notours.c" 's/if \(g_pl_box\[i\].mine && \*\(volatile int \*\) \(o \+ OD_RENDER_H\) == g_pl_box\[i\].mine\)/if (g_pl_box[i].mine)/'
 mutate guest/azmod/extras.c "$d/ctl-topart.c" 's/            if \(art \|\| pl_stock\(x, 0, &slot\)\)\n                pl_yscale\(x, 1.0f\);\n//'
 mutate guest/azmod/extras.c "$d/ctl-toprow.c" 's/        if \(pm_loaded\(d\) && pm_local_phase\(d, &oph\)\)\n            pm_ruler_at\(g, oph,/        if (pm_local_phase(d, \&oph))\n            pm_ruler_at(g, oph,/'
@@ -2026,10 +2071,12 @@ suite "approved list" "$d/real"
 # runs exactly the lines pass 1 checked (lsapply_test.c)
 d="$OUT/lsapply"; mkdir -p "$d"
 extract_lsapply() { # $1 = library_edits.c variant
+    extract guest/azmod/library_db.c '^static int sq_row\('
     extract guest/azmod/library_db.c '^static int lp_exec\(void \*conn, const char \*sql, FILE \*lg\) \{'
     extract "$1" '^static const char \*const LS_TABLES\[\]'
     extract "$1" '^static void ls_source_hint\('
-    grep -E '^#define LS_SPOOL_CAP ' "$1"
+    grep -E '^#define (LS_SPOOL_CAP |CP_CID_IN\(|CP_CID_HIST )' "$1"
+    extract "$1" '^static void ls_no_history\('
     extract "$1" '^static int ls_apply_buf\('
 }
 extract_lsapply guest/azmod/library_edits.c > "$d/real.inc"
@@ -2051,7 +2098,13 @@ mutate "$d/real.inc" "$d/ctl-trimnul.inc" 's/            k--; \/\* measured only
 mutate "$d/real.inc" "$d/ctl-mark.inc" 's/ \|\|\n\s*memchr\(l, 0x01, k\)\)/)/'
 # control: a NUL byte accepted (the statements after it are dropped, the spool reported applied)
 mutate "$d/real.inc" "$d/ctl-nul.inc" 's/    if \(memchr\(buf, 0, n\)\) \{/    if (0) {/'
-for v in real ctl-anystmt ctl-prefix ctl-inner ctl-commit ctl-nobackup ctl-trimnul ctl-mark ctl-nul; do
+# control: a library without a history_content table not told apart (the copy into it fails)
+mutate "$d/real.inc" "$d/ctl-nohist.inc" 's/if \(nohist\)/if (0)/'
+# control: the history never asked (its ids given out again, an unreadable one passed over)
+mutate "$d/real.inc" "$d/ctl-histskip.inc" 's/if \(nohist\)/if (1)/'
+# control: the words blanked wherever they stand, in a title too
+mutate "$d/real.inc" "$d/ctl-histlit.inc" 's/if \(h && \(!q \|\| h < q\)\)/if (h)/'
+for v in real ctl-anystmt ctl-prefix ctl-inner ctl-commit ctl-nobackup ctl-trimnul ctl-mark ctl-nul ctl-nohist ctl-histskip ctl-histlit; do
     $CC "${CFLAGS[@]}" -I$T -DLSAPPLY_INC="\"$d/$v.inc\"" -o "$d/$v" $T/lsapply_test.c -lsqlite3
 done
 suite "spool apply" "$d/real" "$d/scratch-real"
@@ -2065,7 +2118,7 @@ extract_cp() {   # $1 = library_edits.c variant -> the spool builder and what it
          /^struct cp_trk \{|^struct cp_node \{/ {p=1}
          /^static struct \{$/ {g=1; gb=""}
          g { gb=gb $0 "\n"; if ($0 ~ /^\} g_cp;$/) {printf "%s", gb; g=0} else if ($0 ~ /^\}/) g=0; next }
-         /^#define LS_ART_TAG |^#define CP_NEW_PLID / {print; next}
+         /^#define LS_ART_TAG |^#define CP_NEW_PLID |^#define CP_CID_IN\(|^#define CP_CID_HIST / {print; next}
          /^static void cp_lit\(|^static void cp_put\(|^static char \*cp_track_sql\(|^static char \*cp_folder_sql\(|^static int cp_build_spool\(/ {p=1}
          p { print; if ($0 ~ /^\};?$/) p=0 }' "$1"
 }
@@ -2074,7 +2127,9 @@ cp guest/azmod/library_edits.c "$d/real.c"
 mutate "$d/real.c" "$d/ctl-dedupe.c" 's/plguard, !mark\);/plguard, 1);/'
 # control: only line breaks blanked in a literal (a 0x01 in a title reaches the spool)
 mutate "$d/real.c" "$d/ctl-ctlbyte.c" "s/\\(unsigned char\\) \\*p < 0x20 && \\*p != '\\\\t'/*p == '\\\\n' || *p == '\\\\r'/"
-for v in real ctl-dedupe ctl-ctlbyte; do
+# control: a new track's id above the highest track alone (the history's and playlists' ids given out again)
+mutate "$d/real.c" "$d/ctl-idreuse.c" 's/CP_CID_IN\("playlist_content"\) CP_CID_HIST//'
+for v in real ctl-dedupe ctl-ctlbyte ctl-idreuse; do
     extract_cp "$d/$v.c" > "$d/$v.inc"
     grep -q 'cp_build_spool' "$d/$v.inc" && grep -q 'struct cp_trk' "$d/$v.inc" && grep -q 'CPF_N' "$d/$v.inc" \
         || { echo "extraction of the cross-stick spool failed ($v)"; exit 2; }
@@ -2149,7 +2204,15 @@ mutate "$d/real.c" "$d/ctl-norecover.c" 's/if \(ps_recover\(path, lg\) < 0 && lg
 mutate "$d/real.c" "$d/ctl-freelist.c" 's/(static int ps_free_list\(ps_buf \*d, unsigned typ\) \{\n)/$1    if (d)\n        return 0;\n/'
 # control 8: a surplus page left with 0 slots (rekordbox 7's runaway allocation)
 mutate "$d/real.c" "$d/ctl-tomb0.c" 's/(memset\(pg \+ PS_HDR, 0, d->pl - PS_HDR\);[^\n]*\n)    pg\[0x18\] = 1;/$1    pg[0x18] = 0;/'
-for v in real ctl-anlz ctl-encbad ctl-longabort ctl-inplace ctl-stale ctl-norecover ctl-freelist ctl-tomb0; do
+# control 9: a table's first data page takes its index page's flags (then it is no data page)
+mutate "$d/real.c" "$d/ctl-ixflags.c" 's/flags & 0x40 \? 0x24 : flags & ~0x10u/flags \& ~0x10u/'
+# control 10: the index page not told of the table's first data page
+mutate "$d/real.c" "$d/ctl-ixfirst.c" 's/if \(flags & 0x40 && ps_u32/if (0 \&\& ps_u32/'
+# control 11: a new track's id above the highest present track alone
+mutate "$d/real.c" "$d/ctl-idreuse.c" 's/for \(int t = 0; t < 3; t\+\+\) \{/for (int t = 0; t < 1; t++) {/; s/if \(!here && \(/if (!here \&\& (1 || /'
+# control 12: a player's number for a track of another drive counted as an id
+mutate "$d/real.c" "$d/ctl-idrandom.c" 's/#define PS_ID_LAST 0xffffffu/#define PS_ID_LAST 0xffffffffu/'
+for v in real ctl-anlz ctl-encbad ctl-longabort ctl-inplace ctl-stale ctl-norecover ctl-freelist ctl-tomb0 ctl-ixflags ctl-ixfirst ctl-idreuse ctl-idrandom; do
     $CC "${CFLAGS[@]}" -I$T -Iguest/azmod -DPDBS_INC="\"$d/$v.c\"" -o "$d/$v" $T/pdbsync2_test.c
 done
 suite "export.pdb sync" "$d/real"
@@ -2262,11 +2325,91 @@ mutate "$d/real.c" "$d/ctl-latchlive.c" 's/else if \(!g_drum_latch_gate\[side\]\
 mutate "$d/real.c" "$d/ctl-latchany.c" 's/fl < 0 && g_drum_src_still\[side\] >= DRUM_SYNC_STALL \? pl : -1;/fl < 0 ? pl : -1;/'
 # control 21: a latched roll keeps its own track's BPM (off the master's tempo between readings)
 mutate "$d/real.c" "$d/ctl-ownbpm.c" 's/drum_period_frames\(side, fl < 0 && g_drum_latch\[side\] >= 0 \? g_drum_latch\[side\] : side\)/drum_period_frames(side, side)/'
-for v in real ctl-tag ctl-depth ctl-cap ctl-resolve ctl-quiesce ctl-stall ctl-nosync ctl-norate ctl-anyrate ctl-hitage ctl-glide ctl-bank0 ctl-nofollow ctl-ownmoving ctl-leadstill ctl-leadnew ctl-nolatch ctl-latchlive ctl-latchany ctl-ownbpm; do
+# control 22: a bank folder reported whether or not it holds a usable sample
+mutate "$d/real.c" "$d/ctl-anyfolder.c" 's/ &&\n\s*smp_dir_has\(path, drum_file_usable\)\)/)/'
+# control 23: a float sample handed on as the file has it
+mutate "$d/real.c" "$d/ctl-rawfloat.c" 's/return drum_clean_f\(f\);/return f;/'
+for v in real ctl-rawfloat ctl-anyfolder ctl-tag ctl-depth ctl-cap ctl-resolve ctl-quiesce ctl-stall ctl-nosync ctl-norate ctl-anyrate ctl-hitage ctl-glide ctl-bank0 ctl-nofollow ctl-ownmoving ctl-leadstill ctl-leadnew ctl-nolatch ctl-latchlive ctl-latchany ctl-ownbpm; do
     $CC "${CFLAGS[@]}" -Wno-unused-parameter -I$T -Iguest/azstem -DDRUM_INC="\"$d/$v.c\"" -o "$d/$v" $T/drumroll_test.c -lpthread -lm
 done
 suite "drumroll" "$d/real" "$d/scratch"
 plain_only "seqlock-lint" && suite "drum grid seqlock ordering (seqlock-lint)" bash $T/seqlock-lint.sh "$d/real.c"
+
+# ---------------------------------------------------------------- sampler
+# The whole sampler.c, after the real drumroll.c (its loader), #included by the test (SMP_INC);
+# stubs for the rest of azstem in sampler_test.c. Controls are copies with one protection removed.
+d="$OUT/sampler"; mkdir -p "$d/scratch"
+cp guest/azstem/sampler.c "$d/real.c"
+cp guest/azstem/drumroll.c "$d/drumroll.c"
+# control 1: a pad matched by its name's start (pad10.wav plays as pad 1)
+mutate "$d/real.c" "$d/ctl-substr.c" 's/if \(dot - fn != 4 \|\| /if (/'
+# control 2: the swap does not wait for the audio thread
+mutate "$d/real.c" "$d/ctl-quiesce.c" 's/if \(!smp_rt_quiesce\(&g_smp_rt_inflight\)\) \{/if (0) {/'
+# control 3: a press on a sounding pad ignored (no retrigger)
+mutate "$d/real.c" "$d/ctl-noretrig.c" 's/if \(t != g_smp_seen\[deck\]\[p\]\) \{/if (t != g_smp_seen[deck][p] \&\& v->pos < 0) {/'
+# control 4: the samples kept in memory with the Sampler off
+mutate "$d/real.c" "$d/ctl-keepoff.c" 's/        if \(g_smp_bank\) \{\n            drum_sample none/        if (0) {\n            drum_sample none/'
+# control 5: presses made while nothing was loaded fire when a bank loads
+mutate "$d/real.c" "$d/ctl-stale.c" 's/            g_smp_seen\[d\]\[p\] = atomic_load_explicit\(&g_smp_trig\[d\]\[p\], memory_order_relaxed\);\n//'
+# control 6: a bank missing from the stick leaves the previous bank playing
+mutate "$d/real.c" "$d/ctl-oldbank.c" 's/    \} else \{\n        logln\("sampler: bank %d not found -- its pads are empty", bank\);\n    \}\n/    } else {\n        return;\n    }\n/'
+# control 7: an .ogg preferred over a .wav for the same pad
+mutate "$d/real.c" "$d/ctl-wavlast.c" 's/if \(cur_wav > new_wav \|\|/if (cur_wav < new_wav ||/'
+# control 8: a bank folder reported whether or not it holds a pad file
+mutate "$d/real.c" "$d/ctl-anyfolder.c" 's/ &&\n\s*smp_dir_has\(path, smp_file_usable\)\)/)/'
+# control 9: the banks reported only as found with the stick
+mutate "$d/real.c" "$d/ctl-norescan.c" 's/    smp_scan_banks\(\);\n    char dir\[1200\], want\[64\];/    char dir[1200], want[64];/'
+# control 10: the volume changed in one step
+mutate "$d/real.c" "$d/ctl-volstep.c" 's/float from = g_smp_vol\[deck\];/float from = to;/'
+# control 11: leveling turns a sample up past its peak
+mutate "$d/real.c" "$d/ctl-nopeak.c" 's/if \(db > SMP_LVL_PEAK_DB - peak_db\)/if (0)/'
+# control 12: the volume not stopped at the peak
+mutate "$d/real.c" "$d/ctl-nocap.c" 's/amp < v->gain\.max \? amp : v->gain\.max/amp/'
+for v in real ctl-nopeak ctl-nocap ctl-volstep ctl-norescan ctl-substr ctl-quiesce ctl-noretrig ctl-keepoff ctl-stale ctl-oldbank ctl-wavlast ctl-anyfolder; do
+    $CC "${CFLAGS[@]}" -Wno-unused-parameter -I$T -Iguest/azstem -DDRUM_INC="\"$d/drumroll.c\"" -DSMP_INC="\"$d/$v.c\"" -o "$d/$v" $T/sampler_test.c -lpthread -lm
+done
+suite "sampler" "$d/real" "$d/scratch"
+
+# ---------------------------------------------------------------- sampler pads
+d="$OUT/smppads"; mkdir -p "$d"
+cp guest/azmod/sampler_pads.h "$d/real.h"
+# control 1: a stale mode keeps the last answer (KEY SHIFT entered off the deck screen reads as
+# the Sampler's, and so would SLIP LOOP, which shares its mode-button bit)
+mutate "$d/real.h" "$d/ctl-seed.h" 's/        return last \? 1 : 0;\n    return 0;/        return last ? 1 : 0;\n    return last;/'
+# control 13: a pad still held after the page reaches EP147 as a new press
+mutate "$d/real.h" "$d/ctl-held.h" 's/: held & padbits;/: 0u;/'
+# control 2: SLIP LOOP taken for the Sampler's page
+mutate "$d/real.h" "$d/ctl-slip.h" 's/return fresh - 1 == SMP_KEYSHIFT_MODE;/return fresh - 1 >= 7;/'
+# control 3: an uncommitted mode keeps the last answer after the button is up
+mutate "$d/real.h" "$d/ctl-uncommitted.h" 's/if \(fresh == 0 && mode_down\)/if (fresh == 0 \&\& (mode_down || 1))/'
+# control 4: a loaded pad lit at full whether it sounds or not
+mutate "$d/real.h" "$d/ctl-bright.h" 's/sounding && loaded \? v : loaded/(sounding || 1) \&\& loaded ? v : loaded/'
+# control 5: the key-shift labels kept on the tiles
+mutate "$d/real.h" "$d/ctl-label.h" 's/return loaded && sounding \? SMP_TILE_BLANK_DOWN : SMP_TILE_BLANK;/return loaded \&\& sounding ? 2 * slot : 2 * slot + 1;/'
+# control 6: a loaded tile at the full hue, like a sounding one
+mutate "$d/real.h" "$d/ctl-tilefull.h" 's/st == SMP_TILE_SOUNDING \? v :/1 ? v :/'
+# control 7: the LED's linear bytes put on the screen as they are (no sRGB encoding)
+mutate "$d/real.h" "$d/ctl-linear.h" 's/ground\[c\] = SMP_LIN2SRGB\[lin\[c\]\];/ground[c] = lin[c];/'
+# control 8: pad N labeled SAMPLE N+1
+mutate "$d/real.h" "$d/ctl-labelpad.h" 's/\*len = n\[slot\];\n    return lab\[slot\];/*len = n[(slot + 1) % 8];\n    return lab[(slot + 1) % 8];/'
+# control 9: the PLTE CRC of the old palette kept
+mutate "$d/real.h" "$d/ctl-crc.h" 's/unsigned crc = smp_crc32\(out \+ SMP_PLTE_AT \+ 4, 4 \+ 48\);/unsigned crc = smp_crc32(src + SMP_PLTE_AT + 4, 4 + 48);/'
+# control 14: pad 2 orange again, which the LED's dim level cannot tell from red
+mutate "$d/real.h" "$d/ctl-orange.h" 's/\{0xD0, 0xFF, 0x00\},/{0xFF, 0x1E, 0x00},/'
+cp guest/azmod/bank_avail.h "$d/bank.h"
+# control 10: a tap selects a bank that is not on the stick
+mutate "$d/bank.h" "$d/ctl-banktap.h" 's/return bank_is_missing\(missing, b\) \? cur : b;/return b;/'
+# control 11: the knob cycles through missing banks
+mutate "$d/bank.h" "$d/ctl-bankstep.h" 's/if \(!bank_is_missing\(missing, b\)\)\n            return b;/return b;/'
+# control 12: no answer from azstem taken as every bank missing
+mutate "$d/bank.h" "$d/ctl-bankknown.h" 's/if \(!known \|\| nbanks <= 0/if (nbanks <= 0/'
+for v in real ctl-held ctl-seed ctl-slip ctl-uncommitted ctl-bright ctl-label ctl-tilefull ctl-linear ctl-labelpad ctl-crc ctl-orange; do
+    $CC "${CFLAGS[@]}" -I$T -Iguest/azmod -DSMPPADS_INC="\"$d/$v.h\"" -DBANKAVAIL_INC="\"$d/bank.h\"" -o "$d/$v" $T/sampler_pads_test.c -lm
+done
+for v in ctl-banktap ctl-bankstep ctl-bankknown; do
+    $CC "${CFLAGS[@]}" -I$T -Iguest/azmod -DSMPPADS_INC="\"$d/real.h\"" -DBANKAVAIL_INC="\"$d/$v.h\"" -o "$d/$v" $T/sampler_pads_test.c -lm
+done
+suite "sampler pads" "$d/real"
 
 # ---------------------------------------------------------------- ogg decode
 d="$OUT/ogg"; mkdir -p "$d"
@@ -2727,6 +2870,24 @@ for v in real ctl-notall ctl-nostack ctl-nowiden; do
 done
 suite "menu tall rows" "$d/real"
 
+# menuslider_test.c: the slider row (Sampler > Volume): touch, drag, knob, BACK and the one save.
+d="$OUT/menuslider"; mkdir -p "$d"
+menu_variant "$d/src-real"
+menu_variant "$d/src-ctl-scroll" menu_full.c
+menu_variant "$d/src-ctl-everystep" menu_full.c
+menu_variant "$d/src-ctl-noback" menu_state.c
+# control 1: a press on the slider is decided like any control's (no jump, no drag)
+mutate guest/azmod/menu_full.c "$d/src-ctl-scroll/menu_full.c" 's/\(ctl & 0xff\) == C_SLIDER_PART\) \{/0) {/'
+# control 2: every step of a drag is saved
+mutate guest/azmod/menu_full.c "$d/src-ctl-everystep/menu_full.c" 's/(g_mhit = "motion:slider";\n)/$1            s->config_dirty = changed;\n/; s/return changed;\n        \}\n        g_rdrag\.on = false;/return changed ? 2 : 0;\n        }\n        g_rdrag.on = false;/'
+# control 3: BACK leaves the pane with the slider still held
+mutate guest/azmod/menu_state.c "$d/src-ctl-noback/menu_state.c" 's/if \(s->slider_held\) \{ \/\* BACK/if (0) { \/* BACK/'
+for v in real ctl-scroll ctl-everystep ctl-noback; do
+    $CC -std=gnu11 -O1 -w -I"$d/src-$v" -Iguest/azmod -I$T -DMENU_C="\"$d/src-$v/menu.c\"" -DCM_CATALOG="\"$d/catalog-$v\"" \
+        -o "$d/$v" $T/menuslider_test.c "$OUT/menuscroll/stubs.o"
+done
+suite "menu slider" "$d/real"
+
 # menuwrap_test.c: Mod Menu descriptions word-wrap to their width and are never cut (ui_draw.c
 # c_wrap, menu_full.c c_rowdesc_w / c_row_extra). Its own stubs: the face's width is the test's,
 # run at the default 8 px a byte and at a wider 11.
@@ -2797,7 +2958,7 @@ mutate guest/azmod/menu_full.c "$d/src-ctl-dragpick/menu_full.c" 's/    if \(g_r
 # control 5: a heading picks (a region's index stored as a zone)
 mutate guest/azmod/screen_overlays.c "$d/src-ctl-headpick/screen_overlays.c" 's/    if \(row < 0 \|\| row >= n \|\| rows\[row\] < 0\)\n        return; \/\* a heading or nothing: no zone \*\//    if (row < 0 || row >= n)\n        return;/'
 # control 6: the Clock row opens no screen of its own
-mutate guest/azmod/screen_overlays.c "$d/src-ctl-noscreen/screen_overlays.c" 's/    return it == AZF_CLOCK \? AZ_CLOCK : it/    return it/'
+mutate guest/azmod/screen_overlays.c "$d/src-ctl-noscreen/screen_overlays.c" 's/it == AZF_CLOCK\s+\? AZ_CLOCK/it == AZF_CLOCK ? 0/'
 # control 7: Set Time hands nothing over
 mutate guest/azmod/screen_overlays.c "$d/src-ctl-setnoreq/screen_overlays.c" 's/    __atomic_store_n\(&g_azmod_clock_set_req, t, __ATOMIC_RELEASE\);\n//'
 # control 8: the knob always moves between rows (no editing)
@@ -3022,8 +3183,11 @@ mutate guest/azmod/sdk_input.c "$SI/ctl1.c" 's/                g_sdk_touch_decid
 mutate guest/azmod/sdk_input.c "$SI/ctl2.c" 's/    __atomic_store_n\(off, 1, __ATOMIC_RELEASE\);\n//'
 mutate guest/azmod/sdk_input.c "$SI/ctl3.c" 's/ff->fn\(bus, copy, m, ff->user\);/ff->fn(bus, (unsigned char *) f, m, ff->user);/'
 # control 4: the owner of a touch is called whatever its state, and never timed (the old path)
-mutate guest/azmod/sdk_input.c "$SI/ctl4.c" 's/                if \(!__atomic_load_n\(&tf->off, __ATOMIC_ACQUIRE\) && !__atomic_load_n\(&tf->gone, __ATOMIC_ACQUIRE\) &&\n                    cm_enter\(tf->c\)\) \{\n                    g_cm_in_frame = 1;\n                    uint64_t t0 = sdk_ticks\(\);\n                    tf->fn\(&t, tf->user\);\n                    if \(sdk_ticks\(\) - t0 > g_sdk_budget_ticks\)\n                        sdk_strike\(tf->c, &tf->strikes, &tf->off, "touch filter"\);\n                    g_cm_in_frame = 0;\n                    cm_leave\(tf->c\);\n                \}/                g_cm_in_frame = 1;\n                tf->fn(\&t, tf->user);\n                g_cm_in_frame = 0;/'
-for k in 1 2 3 4; do si_build "$SI/ctl$k.c" "$SI/ctl$k" || failures=$((failures + 1)); done
+mutate guest/azmod/sdk_input.c "$SI/ctl4.c" 's/                if \(!__atomic_load_n\(&tf->off, __ATOMIC_ACQUIRE\) && !__atomic_load_n\(&tf->gone, __ATOMIC_ACQUIRE\) &&\n                    cm_enter\(tf->c\)\) \{\n                    g_cm_in_frame = 1;\n                    uint64_t t0 = sdk_ticks\(\);\n                    tf->fn\(&t, tf->user\);\n                    if \(sdk_ticks\(\) - t0 > g_sdk_budget_ticks\)\n                        sdk_strike\(tf->c, &tf->strikes, &tf->off, &tf->last, "touch filter"\);\n                    g_cm_in_frame = 0;\n                    cm_leave\(tf->c\);\n                \}/                g_cm_in_frame = 1;\n                tf->fn(\&t, tf->user);\n                g_cm_in_frame = 0;/'
+
+# control 5: every overrun counts, hours apart or not (the old count)
+mutate guest/azmod/sdk_input.c "$SI/ctl5.c" 's/        n = !before \|\| now - before > g_sdk_window_ticks \? 1 : [s] \+ 1;/        n = s + 1;/'
+for k in 1 2 3 4 5; do si_build "$SI/ctl$k.c" "$SI/ctl$k" || failures=$((failures + 1)); done
 echo
 
 # ---------------------------------------------------------------- art targets from a stick
@@ -3292,6 +3456,25 @@ azrs_log_test() { # $1 = azrs.sh -> 0 when 2000 lines leave log <= cap + 32 line
 echo "=== azrs log cap ==="
 if ! plain_only "the azrs log cap (shell)"; then :; elif azrs_log_test guest/azrs/azrs.sh; then echo "PASS  azrs: 2000 log lines stay under the cap, newest kept, log.1 written"
 else echo "FAIL  azrs: the helper log grew past its cap"; failures=$((failures + 1)); fi
+
+# A track's audio to the app (azrs.sh): the function that sends it, cut out of the script and
+# run against a stand-in for curl that, like curl, reads [ ] { } in the name after -T as a set
+# of files unless told not to. Every name is sent whole.
+azrs_put_test() { # $1 = azrs.sh -> 0 when every case holds
+    local w; w=$(mktemp -d "$OUT/azrsp.XXXXXX")
+    { echo "W=$w"
+      awk '/^# ---- a track.s audio to the app/ {p=1} /^# ---- one request/ {exit} p {print}' "$1"
+      cat "$T/azrs_put_cases.sh"
+    } > "$w/t.sh"
+    grep -q '^put_audio()' "$w/t.sh" || { echo "FAIL  azrs put: the function was not found in $1"; return 1; }
+    sh "$w/t.sh"
+}
+echo "=== azrs put ==="
+if ! plain_only "a track's audio to the app (shell)"; then :; elif azrs_put_test guest/azrs/azrs.sh; then echo "PASS  azrs: a file name with [ ] { } is sent whole, no stale answer"
+else echo "FAIL  azrs: a track's audio to the app"; failures=$((failures + 1)); fi
+AZRSP="$OUT/azrsp-ctl"; mkdir -p "$AZRSP"
+mutate guest/azrs/azrs.sh "$AZRSP/glob.sh"  's/    curl -sS -g -m 900 /    curl -sS -m 900 /'
+mutate guest/azrs/azrs.sh "$AZRSP/stale.sh" 's/    rm -f \$D\/put\.out\n//'
 mutate guest/azrs/azrs.sh "$d/azrs-ctl.sh" 's/^(\s*)if \[ \$\(\(AZRS_LOG_N % 32\)\) = 1 \].*fi\n//m'
 echo
 
@@ -3573,6 +3756,24 @@ $CC "${CFLAGS[@]}" -I$T -DSM_SRC="\"$d/sm.inc\"" -DPH_SRC="\"$d/ctl-fifo.inc\"" 
 $CC "${CFLAGS[@]}" -I$T -DSM_SRC="\"$d/sm.inc\"" -DPH_SRC="\"$d/ctl-noevict.inc\"" -o "$d/ctl-noevict" $T/smorder_test.c -lpthread
 suite "stem marks worker order" "$d/real"
 
+# ---------------------------------------------------------------- stem marks: is this label a track title
+# stem_marks.c sm_title_prep over fake components: a registered title under its list's ListBox
+# is a track title, and a label that only sits at a freed title's address (a playlist row) is
+# not, so the label paint goes on to the playlist rows with it.
+d="$OUT/smtitle"; mkdir -p "$d"
+extract guest/azmod/stem_marks.c '^static int sm_title_prep\(' > "$d/sm.inc"
+grep -q 'sm_mark_row(e, w, 0, row' "$d/sm.inc" || { echo "extraction of sm_title_prep failed"; exit 2; }
+# control 1: a label that is not under the list still answers "a track title" (the behavior before)
+mutate "$d/sm.inc" "$d/ctl-stale.inc" 's/    if \(!own\)\n        return 0;/    if (!own)\n        return 1;/'
+# control 2: a dragged list answers before the label is known to be the list's own
+mutate "$d/sm.inc" "$d/ctl-dragfirst.inc" 's/    if \(\(w & 7\) \|\| /    if (row < 0 || (w & 7) || /'
+# control 3: the mark is asked for whatever the row's right end is
+mutate "$d/sm.inc" "$d/ctl-anyend.inc" 's/ \|\| lx \+ lw < pw - 24\)/)/'
+for v in sm ctl-stale ctl-dragfirst ctl-anyend; do
+    $CC "${CFLAGS[@]}" -I$T -DSM_SRC="\"$d/$v.inc\"" -o "$d/$v" $T/smtitle_test.c
+done
+suite "stem marks: track title or not" "$d/sm"
+
 # Extended Lead-In: which pre-roll the jog clamp sees, and on what
 d="$OUT/spinback"; mkdir -p "$d"
 cp guest/azmod/spin_back.c "$d/real.c"
@@ -3835,6 +4036,17 @@ for v in real ctl-srcclears ctl-lower ctl-nowant ctl-notake ctl-pagealways ctl-p
     $CC "${CFLAGS[@]}" -pthread -I$T -DMMR_HDR="\"$d/$v.h\"" -o "$d/$v" $T/mmresume_test.c
 done
 suite "mm resume" "$d/real"
+
+# the SOURCE screen from EP147's view tree: hidden, detached and covered are all "not in front"
+d="$OUT/viewtop"; mkdir -p "$d"
+cp guest/azmod/view_top.h "$d/real.h"
+mutate "$d/real.h" "$d/ctl-nocover.h" 's/                return 0;\n            \}\n        \}/            }\n        }/'
+mutate "$d/real.h" "$d/ctl-under.h"   's/if \(at < 0 \|\| !k\)/if (!k)/'
+mutate "$d/real.h" "$d/ctl-hidden.h"  's/if \(\(f & 2\) && x/if (x/'
+for v in real ctl-nocover ctl-under ctl-hidden; do
+    $CC "${CFLAGS[@]}" -pthread -I$T -Iguest/azmod -DVIEWTOP_HDR="\"$d/$v.h\"" -o "$d/$v" $T/viewtop_test.c
+done
+suite "view top" "$d/real"
 
 d="$OUT/sdkaudio"; mkdir -p "$d"
 cp guest/azmod/sdk_audio.c "$d/real.c"
@@ -4174,6 +4386,9 @@ fz_revert() { # <label> <harness> <file in the prepared source> <perl substituti
 }
 fz_revert pdbpage pdbsync pdb_sync.c 's/return \(\(size_t\) p \+ 1\) \* d->pl <= d->n/return (size_t) (p + 1) * d->pl <= d->n/'
 fz_revert pdbrows pdbsync pdb_sync.c 's/    if \(\(unsigned\) \(n \+ 15\) \/ 16 \* 0x24 > d->pl - PS_HDR\)\n        return -1;[^\n]*\n//'
+# ps_track_top reads the track and entry pages before ps_rows does, with the same check of its own: the
+# first file (a track page) proves that one, the -genre file ps_rows', on a page only ps_rows reads
+fz_revert pdbtop pdbsync pdb_sync.c 's/            if \(\(n \+ 15\) \/ 16 \* 0x24 > d->pl - PS_HDR\)\n                return -1;\n//'
 fz_revert pdbsrcstr pdbsync pdb_sync.c 's/            if \(\(loc & 0xffff\) \+ f \+ 3 > s\.pl\)\n                goto out;[^\n]*\n//'
 fz_revert pdbstr pdbsync pdb_sync.c 's/unsigned n = s\[0\] >> 1 \? \(s\[0\] >> 1\) - 1 : 0;\n        if \(n > avail - 1\)\n            n = avail - 1;/unsigned n = (s[0] >> 1) - 1;/'
 fz_revert elfalign elfcheck elfcheck.inc 's/ && off % align == 0;/;/'
@@ -4346,6 +4561,8 @@ control "clock native: the Clock drawn while EP147 records"      "$OUT/clocknati
 control "clock native: an unreadable icon taken as not recording" "$OUT/clocknative/ctl-unknown/t"
 control "clock native: the Clock drawn without a checked label"  "$OUT/clocknative/ctl-label/t"
 control "clock native: a rect at the screen's edge dropped"      "$OUT/clocknative/ctl-origin/t"
+control "clock native: the Clock drawn over NEW PLAYLIST's CREATE" "$OUT/clocknative/ctl-naming/t"
+control "clock native: the Clock drawn over SELECT PLAYLIST's DONE" "$OUT/clocknative/ctl-banner/t"
 control "browse edit: a duplicate column id in the width file accepted" "$OUT/bedit/ctl-dup/t"
 control "browse edit: a divider grabbed one pixel outside the zone"    "$OUT/bedit/ctl-zone/t"
 control "browse edit: the title column resized by a drag"              "$OUT/bedit/ctl-title/t"
@@ -4428,6 +4645,9 @@ control "menu Reload: a press held a full second still restarts" "$OUT/menuscrol
 control "menu tall rows: no row is ever tall" "$OUT/menutall/ctl-notall"
 control "menu tall rows: the rows below a tall row do not move down" "$OUT/menutall/ctl-nostack"
 control "menu tall rows: buttons never wider than the minimum (values shrink)" "$OUT/menutall/ctl-nowiden"
+control "menu slider: a press on it is an ordinary control's"  "$OUT/menuslider/ctl-scroll"
+control "menu slider: a drag saves at every step"             "$OUT/menuslider/ctl-everystep"
+control "menu slider: BACK leaves it held"                    "$OUT/menuslider/ctl-noback"
 control "menu description wrap: a line breaks only at a newline" "$OUT/menuwrap/ctl-nowrap" 11
 control "menu description wrap: a row never grows for its further lines" "$OUT/menuwrap/ctl-nogrow" 8
 control "menu description wrap: a tall row's buttons over its third line" "$OUT/menuwrap/ctl-nobtnshift" 8
@@ -4562,6 +4782,9 @@ control "beat jump jog: what the store filled in is lost"       "$OUT/bjjog/ctl-
 control "beat jump jog: PlayerInfoData vtable not checked"      "$OUT/bjjog/ctl-novt"
 control "beat jump jog: any pointer taken as the staging area"  "$OUT/bjjog/ctl-nostaging"
 control "beat jump jog: every layout variant swapped"           "$OUT/bjjog/ctl-novariant"
+control "view top: a view raised over SOURCE is not seen"          "$OUT/viewtop/ctl-nocover"
+control "view top: a view under SOURCE counts as over it"          "$OUT/viewtop/ctl-under"
+control "view top: a hidden view counts as over SOURCE"            "$OUT/viewtop/ctl-hidden"
 control "deck identity: tiles claimed in order of arrival"        "$OUT/deckid/ctl-arrival"
 control "deck identity: an unknown container is deck 0"            "$OUT/deckid/ctl-default"
 control "deck screen evidence: every getter caller counts"       "$OUT/deckscreen/ctl-anycaller"
@@ -4604,6 +4827,8 @@ control "stem volume link: ov_sync_stem_volume keeps the old rule"   stemvol_wir
 control "stem volume link: the member watch not installed"           stemvol_wiring "$OUT/stemvol/ctl-noinstall.c"
 control "menu first button: HISTORY's ALL DELETE refused (the old gate)" "$OUT/mpgate/ctl-history/t"
 control "menu first button: mp_click_hook refuses without the gate"      mpgate_wiring "$OUT/mpgate/ctl-nogate.c"
+control "menu stems button: the centered layout does not label it"       mpstems_wiring "$OUT/mpstems/ctl-centered.c"
+control "menu stems button: the fixed-slot layout does not label it"     mpstems_wiring "$OUT/mpstems/ctl-fixed.c"
 control "phase meter countdown: bars and beat without the minus one" "$OUT/pm4/ctl-nominus"
 control "phase meter countdown: a value past 256 printed as a count" "$OUT/pm4/ctl-nonone"
 control "pm4 wiring: the countdown block not checked"                pm4_wiring "$OUT/pm4/ctl-nocvt.c"
@@ -4621,6 +4846,8 @@ control "pm4 wiring: the panel container's collapse undone"          pm4_wiring 
 control "pm4 wiring: a strip key tap without the deck check"         pm4_wiring "$OUT/pm4/ctl-ksdeck.c"
 control "pm4 wiring: a stock-height panel painted by the mod"        pm4_wiring "$OUT/pm4/ctl-paint.c"
 control "pm4 wiring: a lane's render height uncapped"                pm4_wiring "$OUT/pm4/ctl-rcap.c"
+control "pm4 wiring: the playhead's remembered column written"      pm4_wiring "$OUT/pm4/ctl-phx.c"
+control "pm4 wiring: the playhead put back at an old column"        pm4_wiring "$OUT/pm4/ctl-phback.c"
 control "pm4 wiring: EP147's own render height overwritten"          pm4_wiring "$OUT/pm4/ctl-notours.c"
 control "pm4 wiring: a number box frame left scaled"                 pm4_wiring "$OUT/pm4/ctl-topart.c"
 control "pm4 wiring: a Top ruler from an unknown phase"              pm4_wiring "$OUT/pm4/ctl-toprow.c"
@@ -4699,8 +4926,12 @@ control "spool apply: applied without a backup" "$OUT/lsapply/ctl-nobackup" "$OU
 control "spool apply: the trailing-blank trim ends pass 2 early" "$OUT/lsapply/ctl-trimnul" "$OUT/lsapply/scratch-ctl-trimnul"
 control "spool apply: a 0x01 inside a line runs a statement pass 1 never saw" "$OUT/lsapply/ctl-mark" "$OUT/lsapply/scratch-ctl-mark"
 control "spool apply: a NUL byte accepted, the rest of the file dropped" "$OUT/lsapply/ctl-nul" "$OUT/lsapply/scratch-ctl-nul"
+control "spool apply: a copy into a library without a history refused" "$OUT/lsapply/ctl-nohist" "$OUT/lsapply/scratch-ctl-nohist"
+control "spool apply: the history never asked for its ids" "$OUT/lsapply/ctl-histskip" "$OUT/lsapply/scratch-ctl-histskip"
+control "spool apply: the history's words blanked inside a title" "$OUT/lsapply/ctl-histlit" "$OUT/lsapply/scratch-ctl-histlit"
 control "cross-stick spool: a new list deduplicated (a repeated track dropped)" "$OUT/cpspool/ctl-dedupe"
 control "cross-stick spool: a control byte in a title copied into the spool" "$OUT/cpspool/ctl-ctlbyte"
+control "cross-stick spool: an id the history or a playlist names given out again" "$OUT/cpspool/ctl-idreuse"
 control "cross-stick folder copy: every row hung under the new folder" "$OUT/cpspool/fd-ctl-flat"
 control "cross-stick folder copy: new playlist ids below 16385" "$OUT/cpspool/fd-ctl-nofloor"
 control "cross-stick folder copy: the marks inside the copy left behind" "$OUT/cpspool/fd-ctl-onemark"
@@ -4717,7 +4948,11 @@ control "export.pdb sync: an over-long name stops the sync"        "$OUT/pdbsync
 control "export.pdb sync: rewritten in place (a pull tears it)"     "$OUT/pdbsync2/ctl-inplace"
 control "export.pdb sync: a stale identical temporary file removed" "$OUT/pdbsync2/ctl-stale"
 control "export.pdb sync: a missing export.pdb not put back"       "$OUT/pdbsync2/ctl-norecover"
+control "export.pdb sync: an empty table's first page made an index page" "$OUT/pdbsync2/ctl-ixflags"
+control "export.pdb sync: an empty table's first page not named"  "$OUT/pdbsync2/ctl-ixfirst"
 control "export.pdb sync: the free list not rebuilt after a shrink" "$OUT/pdbsync2/ctl-freelist"
+control "export.pdb sync: an id a list or a removed row names given out again" "$OUT/pdbsync2/ctl-idreuse"
+control "export.pdb sync: a player's random number counted as an id" "$OUT/pdbsync2/ctl-idrandom"
 control "export.pdb sync: a surplus page left with 0 slots"         "$OUT/pdbsync2/ctl-tomb0"
 if [ "$PT_TSAN" = 1 ]; then
 control "export.pdb sync: two sticks at once without the lock (TSan race)" env TSAN_OPTIONS=halt_on_error=1 "$OUT/pdbthreads/tsan-ctl-nolock" 10
@@ -4732,8 +4967,36 @@ else
 fi
 control "drumroll: decks 3/4 tone glide from zero"       "$OUT/drum/ctl-glide" "$OUT/drum/scratch"
 control "drumroll: the bank reloaded with Drum Roll off" "$OUT/drum/ctl-bank0" "$OUT/drum/scratch"
+control "drumroll: a float sample not held to -1..1"       "$OUT/drum/ctl-rawfloat" "$OUT/drum/scratch"
+control "drumroll: a bank folder with no usable sample reported" "$OUT/drum/ctl-anyfolder" "$OUT/drum/scratch"
 control "drumroll: Beat Sync grid seqlock without its fences" bash $T/seqlock-lint.sh "$OUT/drum/ctl-gridfence.c"
 control "drumroll: no length cap"                        "$OUT/drum/ctl-cap" "$OUT/drum/scratch"
+control "sampler: a bank written later never reported"   "$OUT/sampler/ctl-norescan" "$OUT/sampler/scratch"
+control "sampler: a pad matched by its name's start"     "$OUT/sampler/ctl-substr" "$OUT/sampler/scratch"
+control "sampler: the swap does not wait for the audio thread" "$OUT/sampler/ctl-quiesce" "$OUT/sampler/scratch"
+control "sampler: a press on a sounding pad ignored"     "$OUT/sampler/ctl-noretrig" "$OUT/sampler/scratch"
+control "sampler: the samples kept with the Sampler off" "$OUT/sampler/ctl-keepoff" "$OUT/sampler/scratch"
+control "sampler: presses made while off fire later"     "$OUT/sampler/ctl-stale" "$OUT/sampler/scratch"
+control "sampler: a missing bank keeps the old one"      "$OUT/sampler/ctl-oldbank" "$OUT/sampler/scratch"
+control "sampler: a bank folder with no pad file reported" "$OUT/sampler/ctl-anyfolder" "$OUT/sampler/scratch"
+control "sampler: the volume changed in one step"          "$OUT/sampler/ctl-volstep" "$OUT/sampler/scratch"
+control "sampler: leveling past a sample's peak"             "$OUT/sampler/ctl-nopeak" "$OUT/sampler/scratch"
+control "sampler: the volume past a sample's peak"           "$OUT/sampler/ctl-nocap" "$OUT/sampler/scratch"
+control "sampler: an .ogg chosen over a .wav"            "$OUT/sampler/ctl-wavlast" "$OUT/sampler/scratch"
+control "sampler pads: a held pad reaches EP147 after the page" "$OUT/smppads/ctl-held"
+control "sampler pads: a stale mode keeps the last answer" "$OUT/smppads/ctl-seed"
+control "sampler pads: SLIP LOOP taken for the Sampler"  "$OUT/smppads/ctl-slip"
+control "sampler pads: an uncommitted mode keeps the last answer" "$OUT/smppads/ctl-uncommitted"
+control "sampler pads: a loaded pad lit at full"         "$OUT/smppads/ctl-bright"
+control "sampler pads: key-shift labels on the tiles"    "$OUT/smppads/ctl-label"
+control "sampler pads: tile ground not the LED's (always the full hue)" "$OUT/smppads/ctl-tilefull"
+control "sampler pads: LED bytes on the screen without sRGB" "$OUT/smppads/ctl-linear"
+control "sampler pads: an orange pad beside the red one" "$OUT/smppads/ctl-orange"
+control "sampler pads: pad N labeled SAMPLE N+1"         "$OUT/smppads/ctl-labelpad"
+control "sampler pads: the old palette's CRC kept"       "$OUT/smppads/ctl-crc"
+control "sampler pads: a tap selects a missing bank"     "$OUT/smppads/ctl-banktap"
+control "sampler pads: the knob steps onto missing banks" "$OUT/smppads/ctl-bankstep"
+control "sampler pads: no answer taken as all missing"   "$OUT/smppads/ctl-bankknown"
 control "drumroll: DRUM ROLLS resolved once per run"     "$OUT/drum/ctl-resolve" "$OUT/drum/scratch"
 control "drumroll: bank swap does not wait for RT"       "$OUT/drum/ctl-quiesce" "$OUT/drum/scratch"
 control "drumroll: Beat Sync trusted on a stopped deck"  "$OUT/drum/ctl-stall" "$OUT/drum/scratch"
@@ -4817,6 +5080,8 @@ control "thread lint: a raw pthread_create in azstem.c"         "$T/thread-lint.
 control "logcap: rotation never happens"                    "$OUT/logcap/ctl-norotate" "$OUT/logcap/scratch-ctl-norotate"
 control "logcap: crash reporter writes without a byte cap"  "$OUT/logcap/ctl-nocap" "$OUT/logcap/scratch-ctl-nocap"
 control "azrs: log() without the size check"               azrs_log_test "$OUT/logcap/azrs-ctl.sh"
+control "azrs put: a name with brackets read as a set of files"     azrs_put_test "$AZRSP/glob.sh"
+control "azrs put: the answer of an earlier upload left behind"     azrs_put_test "$AZRSP/stale.sh"
 control "azspawn: LD_PRELOAD inherited"                     "$OUT/azspawn/ctl-preload" "$OUT/azspawn/s-ctl-preload"
 control "azspawn: QUIET ignored"                            "$OUT/azspawn/ctl-loud" "$OUT/azspawn/s-ctl-loud"
 control "drag handoff: bus record not latched (drop then BACK both act)" "$OUT/draghandoff/ctl-nolatch" 20000
@@ -4838,6 +5103,7 @@ control "sdk input: a passed touch is offered again mid-press"   "$OUT/sdkinput/
 control "sdk input: a slow filter is never switched off"         "$OUT/sdkinput/ctl2"
 control "sdk input: the raw stage hands out the frame itself"    "$OUT/sdkinput/ctl3"
 control "sdk input: a touch owner is called whatever its state"   "$OUT/sdkinput/ctl4"
+control "sdk input: overruns hours apart count as in a row"        "$OUT/sdkinput/ctl5"
 control "busread-trace: a surface holds the knob throughout"     env BUSTRACE_HARNESS="$OUT/bustrace/focus_test.c" bash $T/busread-trace.sh guest "$OUT/bustrace/focusout"
 control "sdk drawing: a 5th surface per mod allowed"              "$OUT/sdkdraw/ctl-limit/t"
 control "sdk drawing: blend ignores the destination"            "$OUT/sdkdraw/ctl-blend/t"
@@ -4918,6 +5184,9 @@ control "worker order: hot cues wait for every playlist row"       "$OUT/smorder
 control "worker order: a playlist scan's step skips the hot cues"     "$OUT/smorder/ctl-stepnohc"
 control "worker order: the oldest hot cue request first"             "$OUT/smorder/ctl-fifo"
 control "worker order: a full hot cue queue drops the new row"        "$OUT/smorder/ctl-noevict"
+control "track title: a freed title's address still reads as a title"  "$OUT/smtitle/ctl-stale"
+control "track title: a dragged list answers before the label is its own" "$OUT/smtitle/ctl-dragfirst"
+control "track title: the mark is asked for at any column"            "$OUT/smtitle/ctl-anyend"
 control "spin back: a pre-roll of any value is replaced"          "$OUT/spinback/ctl-anyvalue"
 control "spin back: a core of any class gets the cap"             "$OUT/spinback/ctl-anycore"
 control "spin back: the cap is set after the clamp ran"           "$OUT/spinback/ctl-after"
@@ -5122,6 +5391,7 @@ fi
 control "fuzz replay: a planted off-by-one in cm_json_strat" "$FZ/ctl-strat/replay" tools/fuzz/corpus/cmjson
 control "fuzz replay: ps_page's page index wraps in 32 bits (pdb_sync.c)" "$FZ/rev-pdbpage/replay" tools/fuzz/corpus/pdbsync
 control "fuzz replay: ps_rows takes any slot count (pdb_sync.c)" "$FZ/rev-pdbrows/replay" tools/fuzz/corpus/pdbsync
+control "fuzz replay: ps_track_top takes any slot count (pdb_sync.c)" "$FZ/rev-pdbtop/replay" tools/fuzz/corpus/pdbsync
 control "fuzz replay: a source string offset past its page (pdb_sync.c)" "$FZ/rev-pdbsrcstr/replay" tools/fuzz/corpus/pdbsync
 control "fuzz replay: ps_str trusts a short string's length (pdb_sync.c)" "$FZ/rev-pdbstr/replay" tools/fuzz/corpus/pdbsync
 control "fuzz replay: cm_elf_check reads misaligned section headers (community.c)" "$FZ/rev-elfalign/replay" tools/fuzz/corpus/elfcheck

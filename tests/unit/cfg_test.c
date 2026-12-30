@@ -142,8 +142,11 @@ int main(int argc, char **argv) {
         rmdir(nw);
         az_set(AZF_STEMS, 1);
     }
+    CHECK("a row no file holds starts at its default (Sampler Volume 100 %)", az_get(AZF_SAMPLER_VOLUME) == 20);
+    az_set(AZF_SAMPLER_VOLUME, 33);
     az_set(AZF_DRUM_BANK, 2);
     save_config(&s);
+    CHECK("save: azmod.conf carries the Sampler volume", has(conf_path, "sampler-volume = 33"));
     CHECK("save: the drum bank one-hot at slots 7-10", !strncmp(slurp(cfg_path) + 7, "0010", 4));
     CHECK("save: azmod.conf carries the bank as an index", has(conf_path, "drum-roll-bank = 2"));
 
@@ -160,6 +163,7 @@ int main(int argc, char **argv) {
         g_dbg[0] = 0;
         boot(&s);
         CHECK("second boot: azmod.conf is the authority", q && az_on(AZF_STEM_EQ) && az_on(AZF_STEMS) && az_get(AZF_DRUM_BANK) == 2);
+        CHECK("second boot: the Sampler volume is kept", az_get(AZF_SAMPLER_VOLUME) == 33);
         CHECK("second boot: pad colors from azmod.conf", s.padmode_color[2] == 27 && s.padmode_color2[3] == 12);
         CHECK("unchanged azmod.cfg: no re-migration", !strstr(g_dbg, "rewritten by another build"));
         /* clang-format off */

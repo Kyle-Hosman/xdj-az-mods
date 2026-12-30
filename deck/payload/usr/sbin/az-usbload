@@ -409,6 +409,65 @@ defer_tick() {
     apply_restart
     return 0
 }
+# WiFi lease (deck/test/wifilease.sh runs the block from here to modupdate_watch on its own)
+# The stock WiFi script (wlan-monitor.sh) starts DHCP when the link comes up and keeps
+# whatever address it then has, a self-assigned 169.254 one included. An EP147 restart
+# takes the link down for some seconds; a DHCP request caught in that gap times out, and
+# the deck stays joined with a 169.254 address until WiFi is turned off and on. So: joined,
+# no address but 169.254 and no udhcpc left, three looks in a row -> ask again, once per
+# join. On a network without a DHCP server 169.254 is the working address: it is given up
+# only after a lease is there. No saved network is read or changed.
+wl_bad=0; wl_done=0; wl_down=0; wl_noted=0
+wl_addr() { ip -f inet -o addr show dev mlan0 2>/dev/null | grep ' inet '; }
+wl_leased() { wl_addr | grep -qv ' inet 169\.254\.'; }
+# $1 non-empty: there is a 169.254 address to keep
+wifi_lease_ask() {
+    (
+        # join the stock WiFi script's control group: its udhcpc lives there, and a restart
+        # of the loader's service must not take this one down
+        for wl_g in unified systemd; do
+            { echo 0 > "${AZ_CGROUP:-/sys/fs/cgroup}/$wl_g/system.slice/start-mlan0.service/cgroup.procs"; } 2>/dev/null
+        done
+        # look for a DHCP server first. -s true: no address is set or removed, and the
+        # default script's "killall udhcpc" on failure does not run
+        if [ -n "$1" ] && ! udhcpc -f -n -q -t 3 -T 2 -s /bin/true -i mlan0; then
+            log "wifi: no DHCP server answered, the 169.254 address stays"
+            exit 0
+        fi
+        udhcpc -R -b -p /var/run/udhcpc.mlan0.pid -T 2 -i mlan0
+        if wl_leased; then log "wifi: lease taken"; avahi-autoipd -k mlan0; fi
+    ) </dev/null >/dev/null 2>&1 &
+}
+wifi_lease_tick() {
+    wl_c=""; { read -r wl_c < "${AZ_NET:-/sys/class/net}/mlan0/carrier"; } 2>/dev/null
+    if [ "$wl_c" != 1 ]; then wl_bad=0; wl_done=0; wifi_unjoined_note; return 0; fi
+    wl_down=0
+    if wl_leased; then wl_bad=0; wl_done=0; return 0; fi
+    # a udhcpc that is still alive has not given up yet (the match needs the arguments;
+    # "auxww" as the stock script has it: "ps w" from a service lists nothing where ps is procps)
+    # shellcheck disable=SC2009
+    if ps auxww 2>/dev/null | grep -q '[u]dhcpc .*mlan0'; then wl_bad=0; return 0; fi
+    [ "$wl_done" = 0 ] || return 0
+    wl_bad=$((wl_bad + 1))
+    [ "$wl_bad" -ge 3 ] || return 0
+    wl_done=1; wl_bad=0
+    log "wifi: joined with no lease and no udhcpc -> asking again"
+    wifi_lease_ask "$(wl_addr)"
+    return 0
+}
+# The other way WiFi stays off: switched on in the settings but never joined. Nothing is
+# done about it; one line per boot records the state, for finding the cause.
+wifi_unjoined_note() {
+    [ "$wl_noted" = 0 ] || return 0
+    grep -q '"start"[[:space:]]*:[[:space:]]*"true"' "${AZ_WIFI_JSON:-/home/root/settings/wifi.json}" 2>/dev/null \
+        || { wl_down=0; return 0; }
+    wl_down=$((wl_down + 1))
+    [ "$wl_down" -ge 24 ] || return 0
+    wl_noted=1
+    wl_st=$(wpa_cli -i mlan0 status 2>/dev/null | sed -n 's/^wpa_state=//p')
+    wl_n=$(wpa_cli -i mlan0 list_networks 2>/dev/null | grep -c '^[0-9]')
+    log "wifi: on in the settings but not joined for 2 minutes: wpa_state=[${wl_st:-no wpa_supplicant}] networks=[$wl_n]"
+}
 modupdate_watch() {
     WATCH=1
     [ -z "${AZ_NOWATCH:-}" ] || WATCH=0
@@ -474,6 +533,7 @@ modupdate_watch() {
             fi
             fw=$(fwtag_now)
             if [ -n "$fw" ] && [ "$fw" != "$fw_last" ]; then fw_last=$fw; repick; deck_info final; fi
+            wifi_lease_tick
         fi
         if [ -f "$REQ" ] && [ -f "$DECK/lib/az-modupdate" ]; then
             r=$(tr -d '\r\n' < "$REQ"); rm -f "$REQ"

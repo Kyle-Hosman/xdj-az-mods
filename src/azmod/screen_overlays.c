@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* screen_overlays.c: Overlays (AZ_OVERLAYS): its rows, and the deck-screen readouts it switches (FPS, CPU, RAM, temperature, clock).
  * Part of the Mod Menu's one translation unit: #included by menu.c, in the order listed there. */
-/* The rows of an Extras row's own screen (AZ_OVERLAYS, AZ_CLOCK, AZ_BROWSE_VIEW): a switch first
+/* The rows of an Extras row's own screen (AZ_OVERLAYS, AZ_CLOCK, AZ_BROWSE_VIEW, AZ_VOCAL_IND): a switch first
  * (a group has none), then the table's rows under it, in their order. */
 #define OVERLAYS_MAX 16
 /* The Clock's time zone: a pseudo row (not a table row; its value is azmod.conf's "clock.tz",
@@ -10,20 +10,24 @@
 _Static_assert(C_TZ_ROW > AZI_COUNT, "the time zone pseudo row must not collide with item ids");
 /* Set Time Manually: a pseudo row after the time zone; it opens the picker (AZ_CLOCK_SET). */
 #define C_SET_ROW 0x301
-/* the row a screen belongs to: Overlays, the Clock or Browse View Mods */
+/* the row a screen belongs to: Overlays, the Clock, Browse View Mods or Vocal Indicator */
 static int sub_head(int mode) {
-    return mode == AZ_CLOCK ? AZF_CLOCK : mode == AZ_BROWSE_VIEW ? AZF_BROWSE_VIEW
-                                                                 : AZF_OVERLAYS;
+    return mode == AZ_CLOCK         ? AZF_CLOCK
+           : mode == AZ_BROWSE_VIEW ? AZF_BROWSE_VIEW
+           : mode == AZ_VOCAL_IND   ? AZF_VOCAL_INDICATOR
+                                    : AZF_OVERLAYS;
 }
 /* the screen a row opens, if it is one of these */
 static int sub_screen(int it) {
-    return it == AZF_CLOCK ? AZ_CLOCK : it == AZF_OVERLAYS  ? AZ_OVERLAYS
-                                    : it == AZF_BROWSE_VIEW ? AZ_BROWSE_VIEW
-                                                            : 0;
+    return it == AZF_CLOCK             ? AZ_CLOCK
+           : it == AZF_OVERLAYS        ? AZ_OVERLAYS
+           : it == AZF_BROWSE_VIEW     ? AZ_BROWSE_VIEW
+           : it == AZF_VOCAL_INDICATOR ? AZ_VOCAL_IND
+                                       : 0;
 }
 /* is this one of those screens */
 static bool sub_mode(int mode) {
-    return mode == AZ_OVERLAYS || mode == AZ_CLOCK || mode == AZ_BROWSE_VIEW;
+    return mode == AZ_OVERLAYS || mode == AZ_CLOCK || mode == AZ_BROWSE_VIEW || mode == AZ_VOCAL_IND;
 }
 static int overlays_rows(int head, int *out) {
     int ord[AZI_COUNT], n = menu_order(ord), m = 0;
@@ -484,7 +488,9 @@ static bool input_clock_set(azmod_state *s, const azmod_fb *fb, int touch_x, int
 
 static const char *overlays_label(int it) {
     if (az_screen(it) >= 0) /* the switch at the top: the row that opened the screen */
-        return it == AZF_CLOCK ? "Show Clock" : "Show Overlays";
+        return it == AZF_CLOCK             ? "Show Clock"
+               : it == AZF_VOCAL_INDICATOR ? "Show Vocal Indicator"
+                                           : "Show Overlays";
     return it == C_TZ_ROW ? "Time Zone" : it == C_SET_ROW ? "Set Time Manually"
                                                           : az_label(it);
 }
@@ -595,7 +601,8 @@ uint32_t g_azmod_clockn_ink, g_azmod_clockn_ground;
 static struct ct_timer g_ct;
 static long ct_now_ms(void);
 bool azmod_clockn_on(const azmod_state *s) {
-    return azmod_stat_on(s, AZF_CLOCK) && __atomic_load_n(&g_azmod_clockn_rect, __ATOMIC_ACQUIRE) != 0;
+    return cn_shown(azmod_stat_on(s, AZF_CLOCK), __atomic_load_n(&g_azmod_clockn_rect, __ATOMIC_ACQUIRE) != 0,
+                    s->nm_visible, s->tb_visible);
 }
 /* The width the widest time of the current format takes, the border on both sides included: its
  * widest digit in every place, two hour digits, AM or PM, " UTC" when the zone is UTC (as

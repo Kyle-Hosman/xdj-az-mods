@@ -45,6 +45,7 @@ typedef struct az_feature_v2 {
 
 /* Built-in-only flags (never accepted from a community mod: azf_register keeps only
  * AZ_ROW_DEFAULT_ON). */
+#define AZ_ROW_SLIDER 0x2000u /* a CHOICE drawn and driven as a slider over its values */
 #define AZ_ROW_HIDDEN 0x100u      /* persisted state, never a row (the 60 FPS memory) */
 #define AZ_ROW_FORCE_ON 0x200u    /* on after every load and default, whatever was saved */
 #define AZ_ROW_SHOW_GATED 0x400u  /* hidden until az_row_show(item, 1) */

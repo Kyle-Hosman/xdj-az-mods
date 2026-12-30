@@ -295,9 +295,10 @@ typedef struct az_core_v1 {
      *    AZ_BUS_DECK_IN hand you a copy (edits and the return value are ignored). Input
      *    frames reach you only if they arrived with a valid CRC; edit in place and return
      *    AZ_FRAME_OK, or AZ_FRAME_EATEN to stop the chain; the core recomputes the CRC once.
-     *    Each call is timed: a filter that overruns repeatedly is switched off until EP147
-     *    restarts, and its frames go to EP147 untouched (a fault stops EP147 like any crash
-     *    in your code, and your mod is switched off at the next start). A filter on two buses
+     *    Each call is timed: a filter that takes over a millisecond eight times in a row, each
+     *    within a second of the one before, is switched off until EP147 restarts, and its
+     *    frames go to EP147 untouched (a fault stops EP147 like any crash in your code, and
+     *    your mod is switched off at the next start). A filter on two buses
      *    can be called from two threads at once. With AZ_FILTER_RAW in bus_mask you see
      *    input frames before the core edits them, read-only (the return is ignored).
      *    From init() only; 0 = registered. */

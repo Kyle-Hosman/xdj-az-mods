@@ -262,6 +262,9 @@ static int title_match(Display *dpy, Window root, const unsigned char *mask) {
     XDestroyImage(im);
     return uni > 0 && (inter * 100 / uni) >= 45; /* Jaccard overlap >= 45% */
 }
+/* The SOURCE screen from EP147's own view tree (src_view_tick, message thread): 1 = up, 0 = not,
+ * -1 = not known yet. */
+static _Atomic int g_src_on_top = -1;
 static int detect_source(Display *dpy, Window root) {
     if (getenv("AZMOD_FORCE_SOURCE"))
         return 1; /* test override */
@@ -270,7 +273,8 @@ static int detect_source(Display *dpy, Window root) {
      * path first). A /tmp flag, so it needs no EP147 restart and is gone after a reboot. */
     if (AZ_PROBE_ON("/tmp/azmod-force-nosource"))
         return 0;
-    return title_match(dpy, root, SRCREF);
+    int top = __atomic_load_n(&g_src_on_top, __ATOMIC_RELAXED);
+    return top >= 0 ? top : title_match(dpy, root, SRCREF);
 }
 /* "Is the deck (WAVEFORM) screen up?", answered by EP147 itself rather than a screen scrape.
  * WaveformView::paint and the deck screen's own pad-mode reads (modeget_from_deck_screen) only
@@ -1156,7 +1160,14 @@ static void ov_on_browse_view(struct overlay_ctx *c) {
  * the selection, the panes, their scroll and the Community Mods view are left as they were by
  * the close. Overlay thread. */
 static int g_mm_page = MMR_PAGE_NONE;
+/* Let go of a slider outside the menu's own input (the menu closing or losing the knob): the
+ * value set so far is kept. */
+static void ov_slider_drop(void) {
+    if (azmod_slider_drop(&g_state))
+        save_config(&g_state);
+}
 static void ov_menu_close(void) {
+    ov_slider_drop();
     g_mm_page = mmr_page_keep(g_mm_page, (int) g_state.mode);
     g_state.mode = AZ_CLOSED;
 }
@@ -1179,6 +1190,8 @@ static void ov_take_menu_handoffs(struct overlay_ctx *c) {
     int ck = __atomic_exchange_n(&g_click_pending, 0, __ATOMIC_ACQ_REL);
     int bk = __atomic_exchange_n(&g_back_pending, 0, __ATOMIC_ACQ_REL);
     int mfocused = __atomic_load_n(&g_menu_focused, __ATOMIC_RELAXED);
+    if (g_state.slider_held && !mfocused)
+        ov_slider_drop();
     { /* Theme changed: azmod's own windows repaint in the new palette (azm_theme) */
         static int dm_seen = -1;
         int dm_now =
@@ -1211,7 +1224,10 @@ static void ov_take_menu_handoffs(struct overlay_ctx *c) {
         /* bk is the depth the bus thread decided, and it already moved focus. Only the
          * menu-side half is left. */
         if (bk == 2 && g_state.mode != AZ_CLOSED && !azmod_menu_at_top(&g_state)) {
+            g_state.config_dirty = false;
+            g_state.last_action = -1;
             azmod_back(&g_state); /* submenu -> top, cursor stays in the menu */
+            handle_action(c->dpy, c->root, c->scr_w, c->scr_h, &c->pending_reload); /* a slider let go */
             __atomic_store_n(&g_srcrow_repaint, 1, __ATOMIC_RELEASE); /* row -> gray */
             c->dirty = 1;
         } else if (bk == 1) {
@@ -1555,7 +1571,10 @@ static void ov_sync_drum_roll(void) {
     }
     /* Flag a stick with no samples; otherwise an empty bank arms, lights and displays
      * exactly like a loaded one and plays nothing. */
-    g_state.drum_no_samples = g_drum_avail_fn ? (g_drum_avail_fn() == 0) : false;
+    int drum_avail = g_drum_avail_fn ? g_drum_avail_fn() : 0;
+    g_state.drum_no_samples = g_drum_avail_fn ? (drum_avail == 0) : false;
+    g_state.drum_banks_missing =
+        bank_missing_mask(g_drum_avail_fn != NULL, (unsigned) drum_avail, AZMOD_DRUM_BANKS);
 
     /* The live bank: one CHOICE, always a bank (features.def; the settings load maps an
      * old file's radio slots onto it: first on wins, none = Bank 1). */
@@ -3009,6 +3028,7 @@ static void ov_update_state(struct overlay_ctx *c) {
     ov_log_knob();
     ov_log_srcrow_state();
     ov_sync_stems_master();
+    ov_sync_sampler();
     ov_sync_drum_roll();
     ov_sync_ui60();
     ov_sync_stem_pads(c);

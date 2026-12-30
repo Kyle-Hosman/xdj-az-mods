@@ -151,6 +151,9 @@ static const char *mode_name(int m) {
 #ifdef AZMOD_HAVE_BROWSE_VIEW_SCREEN /* Browse View Mods' screen: likewise */
     case AZ_BROWSE_VIEW: return "browseview";
 #endif
+#ifdef AZMOD_HAVE_VOCAL_IND_SCREEN /* Vocal Indicator's screen: likewise */
+    case AZ_VOCAL_IND: return "vocalind";
+#endif
     default: return "?";
     }
 }

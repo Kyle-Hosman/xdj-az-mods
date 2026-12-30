@@ -442,6 +442,19 @@ static void draw_item_icon_raw(const azmod_fb *fb, int x, int y, int sz, int ite
     case AZF_DRUM_ROLL:
         blit_icon(fb, x, y, sz, c, IC_DRUM);
         break;
+    case AZF_SAMPLER: { /* the eight pads, two rows of four, one lit */
+        int g = sz / 16 > 0 ? sz / 16 : 1, pw = (sz - 5 * g) / 4, ph = pw;
+        int y0 = y + (sz - 2 * ph - g) / 2;
+        for (int r = 0; r < 2; r++)
+            for (int k = 0; k < 4; k++) {
+                int px = x + g + k * (pw + g), py = y0 + r * (ph + g);
+                if (r == 0 && k == 1)
+                    fill_rect(fb, px, py, pw, ph, c);
+                else
+                    draw_rect_outline(fb, px, py, pw, ph, g > 1 ? g / 2 + 1 : 1, c);
+            }
+        break;
+    }
     case AZF_PLAYLIST_GRAB:  /* same mark as its parent: it is how that mod's move starts */
     case AZF_PLAYLIST_EDITING: { /* a list with an up/down arrow = reorder */
         int lx = x + sz / 10, lw = sz * 52 / 100, th = sz / 9;

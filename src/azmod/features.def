@@ -101,6 +101,25 @@ AZ_FEATURE( DRUM_PAUSED,       "drum-roll-paused-deck",      "Paused Deck",     
 /* roll hits lock to the beat grid; locked on in a release build, with no row */
 AZ_FEATURE( BEAT_SYNC,         "drum-roll-beat-sync",        "Beat Sync",                  DRUM_ROLL,    AZ_ROW_TOGGLE,  AZF_RELEASE_LOCKED_ON,          11)
 
+/* the Sampler: the KEY SHIFT pads (EP147 mode 8) play SAMPLER/Bank N/pad1..pad8 one-shot, per
+ * deck (sampler_pads.c, azstem sampler.c). Off = the stock KEY SHIFT pads. */
+AZ_FEATURE( SAMPLER,           "sampler",                    "Sampler",                    NONE,         AZ_ROW_TOGGLE,  0,                              -1,
+            .d.help = "The KEY SHIFT pads play samples: a pad plays its sample once,\nand pressing it again "
+                      "restarts it. Samples come from the\nSAMPLER folder on the USB.")
+/* the SAMPLER/Bank N that plays, on every deck. Read live. */
+AZ_FEATURE( SAMPLER_BANK,      "sampler-bank",               "Bank",                       SAMPLER,      AZ_ROW_CHOICE,  0,                              -1,
+            .d.choices = AZ_CHOICES("1", "2", "3", "4"),
+            .d.help = "Which SAMPLER bank on the USB plays.")
+/* how loud the samples play, on every deck, a slider from 0 to 200 % in steps of 5; 100% = the
+ * leveled loudness (every sample is leveled when the bank loads). Read live. */
+AZ_FEATURE( SAMPLER_VOLUME,    "sampler-volume",             "Volume",                     SAMPLER,      AZ_ROW_CHOICE,  AZ_ROW_SLIDER,                  -1,
+            .d.choices = AZ_CHOICES("0%", "5%", "10%", "15%", "20%", "25%", "30%", "35%", "40%", "45%",
+                                    "50%", "55%", "60%", "65%", "70%", "75%", "80%", "85%", "90%", "95%",
+                                    "100%", "105%", "110%", "115%", "120%", "125%", "130%", "135%",
+                                    "140%", "145%", "150%", "155%", "160%", "165%", "170%", "175%",
+                                    "180%", "185%", "190%", "195%", "200%"),
+            .d.default_choice = 20)
+
 AZ_FEATURE( FPS60,             "fps60",                      "60 FPS",                     NONE,         AZ_ROW_GROUP,   0,                              -1,
             .d.on_activate = azf_fps60_bypass,   /* its left checkbox: a bypass with memory */
             .d.help = "Smoother motion on the deck screen.")
@@ -172,6 +191,18 @@ AZ_FEATURE( COLUMN_EDIT,       "column-edit",                "Column Edit",     
  * file (preview_hotcues.c) */
 AZ_FEATURE( PREVIEW_HOT_CUES,  "preview-hot-cues",           "Preview Hot Cues",           BROWSE_VIEW,  AZ_ROW_TOGGLE,  0,                              -1,
             .d.help = "Hot cue marks on the track list's PREVIEW waveforms.")
+/* rekordbox's vocal detection (PVDI, in each track's .2EX) as a dashed strip above each deck's
+ * overview, where the panel has room for it (vocal_indicator.c): a switch whose rows live on
+ * their own screen (Vocal Indicator >) */
+AZ_FEATURE( VOCAL_INDICATOR,   "vocal-indicator",            "Vocal Indicator",            EXTRAS,       AZ_ROW_TOGGLE,  0,                              -1,
+            .screen = AZ_VOCAL_IND,
+            .d.help = "Shows where the vocals are, from rekordbox's vocal detection.\nNeeds "
+                      "tracks analyzed with vocal detection in rekordbox.")
+/* where it shows: above each deck's scrolling waveform, above its waveform preview */
+AZ_FEATURE( VOCAL_IND_WAVE,    "vocal-indicator-waveform",   "Above Waveform",             VOCAL_INDICATOR, AZ_ROW_TOGGLE, AZ_ROW_DEFAULT_ON,           -1,
+            .d.help = "A strip along the top of each deck's waveform.")
+AZ_FEATURE( VOCAL_IND_PREVIEW, "vocal-indicator-preview",    "Above Preview",              VOCAL_INDICATOR, AZ_ROW_TOGGLE, AZ_ROW_DEFAULT_ON,           -1,
+            .d.help = "A strip above each deck's waveform preview, in 2 DECK.")
 /* entering BEAT JUMP lands on EP147's own BEAT JUMP 2 (8-64 beats) first. Read live. */
 AZ_FEATURE( BEAT_JUMP_2_FIRST, "beat-jump-2-first",          "BEAT JUMP 2 First",          EXTRAS,       AZ_ROW_TOGGLE,  0,                              27,
             .d.help = "BEAT JUMP opens the 8, 16, 32 and 64 beat jumps first.")
@@ -192,16 +223,6 @@ AZ_FEATURE( HIDE_TRACK_TITLE,  "hide-track-title",           "Hide Track Title",
  * (extras.c, Key in Track Title) */
 AZ_FEATURE( DECK_KEY_TITLE,    "deck-key-title",             "Key in Track Title",         EXTRAS,       AZ_ROW_TOGGLE,  0,                              -1,
             .d.help = "Shows each deck's key at the end of its track title. Tap it for key shift.")
-/* rekordbox's vocal detection (PVDI, in each track's .2EX) as a dashed strip above each deck's
- * overview, where the panel has room for it (vocal_indicator.c) */
-AZ_FEATURE( VOCAL_INDICATOR,   "vocal-indicator",            "Vocal Indicator",            EXTRAS,       AZ_ROW_TOGGLE,  0,                              -1,
-            .d.help = "Shows where the vocals are, from rekordbox's vocal detection.\nNeeds "
-                      "tracks analyzed with vocal detection in rekordbox.")
-/* where it shows: above each deck's scrolling waveform, above its waveform preview */
-AZ_FEATURE( VOCAL_IND_WAVE,    "vocal-indicator-waveform",   "Above Waveform",             VOCAL_INDICATOR, AZ_ROW_TOGGLE, AZ_ROW_DEFAULT_ON,           -1,
-            .d.help = "A strip along the top of each deck's waveform.")
-AZ_FEATURE( VOCAL_IND_PREVIEW, "vocal-indicator-preview",    "Above Preview",              VOCAL_INDICATOR, AZ_ROW_TOGGLE, AZ_ROW_DEFAULT_ON,           -1,
-            .d.help = "A strip above each deck's waveform preview, in 2 DECK.")
 /* (from the CDJ-3000X) two bar rulers between the decks' waveforms in 2 DECK and 2/4 DECK, and
  * the four decks' CDJ-3000 style meters in a band above the lanes in 4 DECK, from EP147's own
  * usecase::phase_meter */

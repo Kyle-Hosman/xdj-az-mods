@@ -138,7 +138,7 @@ static bool input_pad_colors(azmod_state *s, const azmod_fb *fb, int touch_x, in
     return true; /* consume everything while the screen is up */
 }
 
-/* Overlays, the Clock or Browse View Mods: the switch first (a group has none), then the rows under it. */
+/* Overlays, the Clock, Browse View Mods or Vocal Indicator: the switch first (a group has none), then the rows under it. */
 static bool input_overlays(azmod_state *s, const azmod_fb *fb, int touch_x, int touch_y, bool touched, int enc_delta,
                            bool enc_click) {
     int ovr[OVERLAYS_MAX], OVERLAYS_ROWS = overlays_rows(sub_head(s->mode), ovr);
@@ -221,6 +221,14 @@ static bool input_color_pick(azmod_state *s, const azmod_fb *fb, int touch_x, in
 static bool input_main_list(azmod_state *s, const azmod_fb *fb, int touch_x, int touch_y, bool touched, int enc_delta,
                             bool enc_click) {
 /* AZ_OPEN. Navigate; swallow all input from EP147 underneath. */
+    if (s->slider_held && (enc_delta || enc_click)) { /* the knob turns the held slider */
+        int it = s->slider_held - 1;
+        if (enc_delta)
+            slider_set(it, az_get(it) + (enc_delta > 0 ? 1 : -1));
+        if (enc_click)
+            azmod_slider_drop(s);
+        return true;
+    }
     if (enc_delta) {
     /* Step through the display order, not the item id. The bank row is one knob stop
      * (one CHOICE); its buttons are touch-only. */
@@ -278,6 +286,16 @@ static bool input_main_list(azmod_state *s, const azmod_fb *fb, int touch_x, int
             if (in_rect(touch_x, touch_y, x, y, w, h)) {
                 s->menu_sel = i;
                 hit = true;
+                if (item_is_slider(i)) { /* a tap along the track jumps there */
+                    int x0, cy, tw, hs = slider_side(fb);
+                    item_slider_track(fb, i, &x0, &cy, &tw);
+                    if (az_active(i) && touch_x >= x0 - hs && touch_x < x0 + tw + hs &&
+                        slider_set(i, slider_value_at(i, x0, tw, touch_x))) {
+                        s->config_dirty = true;
+                        s->last_action = i;
+                    }
+                    return true;
+                }
             }
         }
     }
@@ -291,12 +309,20 @@ static bool input_main_list(azmod_state *s, const azmod_fb *fb, int touch_x, int
          * and tapping it must not silently arm something invisible. */
             if (!az_active(s->menu_sel))
                 return true;
+            if (item_is_slider(s->menu_sel)) { /* a knob press takes hold */
+                slider_take(s, s->menu_sel);
+                return true;
+            }
             if (item_is_bank(s->menu_sel)) {
             /* Radio: exactly one bank is live. Re-tapping the live bank is
              * a no-op rather than a toggle-off: there is no "no bank".
              * A knob click on the bank row cycles to the next bank instead. */
-                int it = s->menu_sel, n = az_n_choices(it);
-                az_set(it, hit_bank >= 0 ? hit_bank : (az_get(it) + 1) % n);
+                int it = s->menu_sel, n = az_n_choices(it), cur = az_get(it);
+                unsigned miss = item_banks_missing(s, it);
+                int pick = hit_bank >= 0 ? bank_tap(miss, cur, hit_bank) : bank_step(miss, n, cur);
+                if (hit_bank >= 0 ? bank_is_missing(miss, hit_bank) : pick == cur)
+                    return true; /* a bank not on the stick, or no other bank to step to */
+                az_set(it, pick);
                 s->config_dirty = true;
                 flash_and_activate(s, it);
                 return true;
@@ -343,6 +369,8 @@ bool azmod_input(azmod_state *s, const azmod_fb *fb, int touch_x, int touch_y, b
     }
     s->last_action = -1;
     s->config_dirty = false;
+    if (touched)
+        azmod_slider_drop(s); /* a new touch ends whatever still holds a slider */
     if (s->pressed_ticks <= 0)
         s->pressed_item = -1; /* zero-init default: no flash */
 

@@ -14,7 +14,9 @@
  *     and a trimmed line does not end it early;
  *   - a statement that fails rolls everything back (.failed); EP147 inside a transaction of its
  *     own leaves the spool for later; no backup of the library, nothing applied;
- *   - a file at or over the 1 MB cap is rejected unread.
+ *   - a file at or over the 1 MB cap is rejected unread;
+ *   - a copy's new track is written into a library without a history_content table too; one that
+ *     is there but cannot be read fails the spool.
  * argv[1] = a scratch directory. */
 #include <sqlite3.h>
 #include <stdint.h>
@@ -30,6 +32,8 @@ static struct {
     int (*step)(void *);
     int (*finalize)(void *);
     int (*get_autocommit)(void *);
+    int (*bind_int64)(void *, int, long long);
+    long long (*column_int64)(void *, int);
 } g_sq;
 
 static int g_backup_rc, g_backups, g_invalidates, g_pdb_syncs, g_art_fixes;
@@ -129,6 +133,8 @@ int main(int argc, char **argv) {
     *(void **) &g_sq.step = (void *) sqlite3_step;
     *(void **) &g_sq.finalize = (void *) sqlite3_finalize;
     *(void **) &g_sq.get_autocommit = (void *) sqlite3_get_autocommit;
+    *(void **) &g_sq.bind_int64 = (void *) sqlite3_bind_int64;
+    *(void **) &g_sq.column_int64 = (void *) sqlite3_column_int64;
 
     /* ---- normal use */
     fresh();
@@ -213,6 +219,32 @@ int main(int argc, char **argv) {
     g_backup_rc = -1;
     rc = apply("INSERT INTO content VALUES(3,'x','/c');\n");
     CHECK("no backup of the library: nothing applied, .failed", rc == -4 && exists(".failed") && untouched());
+
+    /* ---- a copied track's id, and a library without a history (this SCHEMA has none) */
+#define NEWID "(SELECT COALESCE(MAX(i),0)+1 FROM (SELECT MAX(content_id) i FROM content" CP_CID_IN("playlist_content") CP_CID_HIST "))"
+#define COPY(title) "INSERT INTO content (content_id,title,path) SELECT " NEWID ",'" title "','/new';\n"
+    fresh();
+    rc = apply(COPY("new"));
+    CHECK("no history_content table: the copy is applied, the id is the next one",
+          rc == 0 && count("SELECT content_id FROM content WHERE title='new'") == 2);
+    fresh();
+    sqlite3_exec(g_db, "INSERT INTO playlist_content VALUES(5,6,1)", 0, 0, 0);
+    rc = apply(COPY("new"));
+    CHECK("no history_content table: an id a playlist still names is kept clear of",
+          rc == 0 && count("SELECT content_id FROM content WHERE title='new'") == 7);
+    fresh();
+    rc = apply("INSERT INTO content VALUES(2,'" CP_CID_HIST "','/b');\n");
+    CHECK("no history_content table: a title that holds the very words is written as it is",
+          rc == 0 && count("SELECT count(*) FROM content WHERE title='" CP_CID_HIST "'") == 1);
+    fresh();
+    sqlite3_exec(g_db, "CREATE TABLE history_content(history_id, content_id, sequenceNo);INSERT INTO history_content VALUES(1,7,1)", 0, 0, 0);
+    rc = apply(COPY("new"));
+    CHECK("a history_content table: the id is above the one it names",
+          rc == 0 && count("SELECT content_id FROM content WHERE title='new'") == 8);
+    fresh();
+    sqlite3_exec(g_db, "CREATE TABLE history_content(other)", 0, 0, 0);
+    rc = apply(COPY("new"));
+    CHECK("a history_content table that cannot be read: nothing applied, .failed", rc == -4 && exists(".failed") && untouched());
 
     /* ---- the size cap */
     fresh();

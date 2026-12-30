@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* Generated per firmware build. Do not edit by hand. 432 EP147 addresses for azmod.
+/* Generated per firmware build. Do not edit by hand. 433 EP147 addresses for azmod.
  *
  * Code names an EP147 address by its v1.30 value (EP_1b93a28). ep147_addr_init(build)
  * fills ep147_addr[] for the running build, which common/ep147build.h
@@ -397,6 +397,7 @@ enum {
     EPI_2d7a800,
     EPI_2d824e0,
     EPI_2d84b60,
+    EPI_2d86960,
     EPI_2d8d300,
     EPI_2d8d4d8,
     EPI_2d8d7a0,
@@ -832,6 +833,7 @@ static const uint32_t ep147_addr_v130[EPI_N] = {
     0x2d7a800,
     0x2d824e0,
     0x2d84b60,
+    0x2d86960,
     0x2d8d300,
     0x2d8d4d8,
     0x2d8d7a0,
@@ -1266,6 +1268,7 @@ static const uint32_t ep147_addr_v200[EPI_N] = {
     0x312d190,   /* vtable N3gui8waveform8FxWidgetE +0x0 | xref 2/2 agree */
     0x3134e70,   /* hand: content: identical 622-byte PNG (md5 20d75b6995f0); 2 copies in both builds, this is */
     0x31374f0,   /* vtable N3gui8waveform12PadCueWidgetE +0x0 | xref 2/2 agree */
+    0x31392f0,   /* hand: gui::waveform::PadKeyShiftWidget primary vtable as a live object holds it (vtable sy */
     0x313fc90,   /* vtable N3gui8waveform19PadModeStatusWidgetE +0x0 | xref 2/2 agree */
     0x313fe68,   /* vtable N3gui8waveform17PadSlipLoopWidgetE +0x0 | xref 2/3 agree */
     0x3140130,   /* vtable N3gui8waveform17PadSlipLoopWidgetE +0x2c8 */
@@ -1710,6 +1713,7 @@ static int ep147_addr_init(int build){
 #define EP_2d7a800 ((uintptr_t)ep147_addr[EPI_2d7a800])
 #define EP_2d824e0 ((uintptr_t)ep147_addr[EPI_2d824e0])
 #define EP_2d84b60 ((uintptr_t)ep147_addr[EPI_2d84b60])
+#define EP_2d86960 ((uintptr_t)ep147_addr[EPI_2d86960])
 #define EP_2d8d300 ((uintptr_t)ep147_addr[EPI_2d8d300])
 #define EP_2d8d4d8 ((uintptr_t)ep147_addr[EPI_2d8d4d8])
 #define EP_2d8d7a0 ((uintptr_t)ep147_addr[EPI_2d8d7a0])

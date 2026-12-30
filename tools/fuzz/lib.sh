@@ -19,7 +19,8 @@
 #   png       the community icon PNG gate (guest/azmod/community_icons.c cmi_png_ok)
 #   bus       the panel-bus read() path over arbitrary frames and read sizes
 #             (guest/azmod/bus_interpose.c)
-#   drumwav   Drum Roll WAV samples and file names (guest/azstem/drumroll.c)
+#   drumwav   Drum Roll WAV samples and file names (guest/azstem/drumroll.c), Sampler pad file
+#             names (guest/azstem/sampler.c)
 #   stemname  STEMS folder names, stem file names, source.json (guest/azstem/stem_playback.c)
 #   ofscache  the stem offset cache line, azstem.ofs (guest/azstem/ofsload.c)
 #   sdklib    the SDK's library rows from a fake SQLite (NULLs, long text, errors, the row cap),
@@ -114,10 +115,12 @@ fz_prepare() {
     drumwav)
         { awk '/^#define DRUM_MAX_SECONDS / {p=1} p {print} p && /^static float \*drum_decode_wav\(/ {q=1} q && /^}$/ {exit}' guest/azstem/drumroll.c
           awk '/^static int drum_slot_for_name\(/ {p=1} p {print} p && /^}$/ {exit}' guest/azstem/drumroll.c
+          awk '/^static int smp_pad_for_name\(/ {p=1} p {print} p && /^}$/ {exit}' guest/azstem/sampler.c
         } > "$dir/drumwav.inc"
         cp guest/azstem/ep147rate.h "$dir/"
         grep -q 'DRUM_WAV_MAX_CHANS' "$dir/drumwav.inc" && grep -q 'drum_wav_format_ok(fmt, want' "$dir/drumwav.inc" &&
-            grep -q '\*out_frames = out;' "$dir/drumwav.inc" && grep -q 'strstr(flat, "kick")' "$dir/drumwav.inc" ;;
+            grep -q '\*out_frames = out;' "$dir/drumwav.inc" && grep -q 'strstr(flat, "kick")' "$dir/drumwav.inc" &&
+            grep -q 'strncasecmp(fn, "pad", 3)' "$dir/drumwav.inc" ;;
     cmcat)
         mkdir -p "$dir/azmod" "$dir/common"
         cp guest/azmod/*.c guest/azmod/*.h guest/azmod/*.def "$dir/azmod/"

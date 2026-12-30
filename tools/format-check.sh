@@ -43,6 +43,7 @@ EXCLUDE=(
     '^guest/azmod/fxhdr\.h$'            # the Drum Roll X-PAD header bar
     '^guest/azmod/holdtile\.h$'         # the Drum Roll HOLD pad tile
     '^guest/azmod/sfxtile\.h$'          # the Stem FX pad tiles
+    '^guest/azmod/smptile\.h$'          # the Sampler pad labels
     '^guest/azmod/menu_icons\.h$'       # Mod Menu icons, from the SVGs in azmod/icons
     '^guest/azmod/menulabels\.h$'       # MENU panel labels
     '^guest/azmod/collabels\.h$'        # the Browse COLUMNS button's labels

@@ -230,6 +230,8 @@ void az_toggle(int id) {
     if (!az_has_value(id))
         return;
     const struct az_row *r = az_row(id);
+    if (r->d.flags & AZ_ROW_SLIDER)
+        return; /* a slider has no next value: it is set, not flipped */
     int v = r->d.kind == AZ_ROW_CHOICE ? (az_get(id) + 1) % az_n_choices(id) : !az_get(id);
     az_set(id, v);
     if (id < AZF_COUNT && r->d.on_change) /* an official row's hook runs now (it only moves

@@ -68,9 +68,71 @@ static bool item_is_top(int i) {
 }
 /* A CHOICE drawn as a row of square buttons (the drum banks: more than two options), and
  * one drawn as two wide buttons ("Stems on BEAT LOOP 2", Mark style, the knob grab). */
-static bool item_is_bank(int i) {
-    return az_n_choices(i) > 2;
+static bool item_is_slider(int i) {
+    const struct az_row *r = az_row(i);
+    return r && (r->d.flags & AZ_ROW_SLIDER) && az_n_choices(i) > 1;
 }
+static bool item_is_bank(int i) {
+    return az_n_choices(i) > 2 && !item_is_slider(i);
+}
+/* ---- sliders: a CHOICE whose values run left to right along a track -------------------------- */
+static void slider_take(azmod_state *s, int i) {
+    s->slider_held = i + 1;
+    s->slider_from = az_get(i);
+}
+/* slider i to value v, held at its ends; true when the value changed */
+static bool slider_set(int i, int v) {
+    int top = az_n_choices(i) - 1, was = az_get(i);
+    az_set(i, v < 0 ? 0 : v > top ? top
+                                  : v);
+    return az_get(i) != was;
+}
+/* the value under x on a track from x0, w wide: the nearest step */
+static int slider_value_at(int i, int x0, int w, int x) {
+    int top = az_n_choices(i) - 1;
+    if (w <= 0)
+        return az_get(i);
+    if (x <= x0)
+        return 0;
+    if (x >= x0 + w)
+        return top;
+    return ((x - x0) * top * 2 + w) / (2 * w);
+}
+bool azmod_slider_drop(azmod_state *s) {
+    int i = s->slider_held - 1;
+    s->slider_held = 0;
+    if (i < 0 || az_get(i) == s->slider_from)
+        return false;
+    s->config_dirty = true;
+    s->last_action = i;
+    return true;
+}
+/* The handle's side, and the track centered on cy: the set part orange, a mark at the default
+ * value, a square handle (orange in a white frame while held). */
+static int slider_side(const azmod_fb *fb) {
+    return fb->h * 28 / 800;
+}
+static void draw_slider(const azmod_fb *fb, int i, int x0, int cy, int w, bool active, bool held) {
+    int top = az_n_choices(i) - 1, hs = slider_side(fb), th = fb->h * 10 / 800, mw = 3;
+    int at = x0 + w * az_get(i) / top, mark = x0 + w * az_row(i)->d.default_choice / top;
+    fill_rect(fb, x0, cy - th / 2, w, th, C_CHECK_BOX);
+    fill_rect(fb, x0, cy - th / 2, at - x0, th, active ? C_HI : C_STEM_OFF_FG);
+    fill_rect(fb, mark - mw / 2, cy - hs * 3 / 4, mw, hs * 3 / 2, C_TEXT_DIM);
+    int side = held ? hs + hs / 4 : hs, hx = at - side / 2, hy = cy - side / 2;
+    fill_rect(fb, hx, hy, side, side, held ? C_HI : active ? C_TEXT
+                                                           : C_STEM_OFF_FG);
+    if (held)
+        draw_rect_outline(fb, hx, hy, side, side, 3, C_TEXT);
+}
+/* Bank row i's banks that are not on the stick (bank_avail.h): grayed, never selected. */
+static unsigned item_banks_missing(const azmod_state *s, int i) {
+    return i == AZF_DRUM_BANK      ? s->drum_banks_missing
+           : i == AZF_SAMPLER_BANK ? s->sampler_banks_missing
+                                   : 0u;
+}
+/* A bank that is not on the stick: a dark gray outline and label; the selected one, still
+ * selected, a gray fill. */
+#define C_BANK_MISSING 0x00505050u
 /* A string's width in the menu face at px (0 without the face). The layout below asks for the
  * same few strings (a row's label, its buttons' values) on every frame, so each answer is kept,
  * keyed by the text and the size. */
@@ -130,6 +192,8 @@ static void item_bank_line(const azmod_fb *fb, int i, int rowh, bool tall, int *
     }
 }
 static bool item_bank_tall(const azmod_fb *fb, int i, int rowh) {
+    if (item_is_slider(i))
+        return true; /* its track has a line of its own */
     if (!item_is_bank(i))
         return false;
     int x0, side, bw, gap, n = az_n_choices(i);
@@ -260,6 +324,33 @@ static void item_bank_rect(const azmod_fb *fb, int i, int b, int *x, int *y, int
     *h = side;
 }
 
+/* a slider row's track in the compact list: on the row's second line, from the label's left edge */
+static void item_slider_track(const azmod_fb *fb, int i, int *x0, int *cy, int *w) {
+    int rowh = menu_rowh(fb), x, y, rw, h, half = slider_side(fb) / 2;
+    azmod_item_rect(fb, i, &x, &y, &rw, &h);
+    *x0 = menu_bx(fb) + fb->w / 12 + az_depth(i) * (fb->w / 26) + half;
+    *w = item_row_right(fb, rowh) - half - *x0;
+    *cy = y + h - rowh / 2;
+}
+static void draw_slider_row(azmod_state *s, const azmod_fb *fb, int i, int scale) {
+    bool active = az_active(i), held = s->slider_held == i + 1;
+    bool row_hi = s->menu_focused && s->menu_sel == i && !held;
+    int rowh = menu_rowh(fb), x, y, w, h, x0, cy, tw;
+    azmod_item_rect(fb, i, &x, &y, &w, &h);
+    if (row_hi)
+        fill_rect(fb, x, y, w, h, C_HI);
+    uint32_t ink = row_hi ? C_HI_TEXT : (active ? C_TEXT : C_STEM_OFF_FG);
+    draw_text(fb, x + fb->w / 12 + az_depth(i) * (fb->w / 26), y + (rowh - 7 * scale) / 2,
+              az_pane_label(i), scale, ink);
+    const char *v = az_choice_label(i, az_get(i));
+    draw_text(fb, item_row_right(fb, rowh) - (int) strlen(v) * 6 * scale, y + (rowh - 7 * scale) / 2,
+              v, scale, held ? C_HI : ink);
+    item_slider_track(fb, i, &x0, &cy, &tw);
+    if (row_hi) /* an orange track would not show on the orange row */
+        fill_rect(fb, x0 - slider_side(fb) / 2, cy - rowh / 2, tw + slider_side(fb), rowh, 0x00000000u);
+    draw_slider(fb, i, x0, cy, tw, active, held);
+}
+
 /* a row with a value of its own (TOGGLE or CHOICE) that does not open a screen */
 static bool c_has_box(int it) {
     return az_has_value(it) && az_screen(it) < 0;
@@ -308,14 +399,21 @@ static void draw_bank_button(azmod_state *s, const azmod_fb *fb, int i, int scal
         int x, y, w, h;
         item_bank_rect(fb, i, b, &x, &y, &w, &h);
         bool lit = active && az_get(i) == b; /* a press always lands on the live bank */
-        uint32_t on_bg = row_hi ? C_HI_TEXT : C_HI, on_fg = row_hi ? C_HI : C_HI_TEXT;
-        uint32_t off_c = row_hi ? C_HI_TEXT : (active ? C_CHECK_BOX : C_STEM_OFF_FG);
+        bool miss = active && bank_is_missing(item_banks_missing(s, i), b);
+        uint32_t on_bg = miss ? C_STEM_OFF_FG : row_hi ? C_HI_TEXT
+                                                       : C_HI,
+                 on_fg = miss ? C_HI_TEXT : row_hi ? C_HI
+                                                   : C_HI_TEXT;
+        uint32_t off_c = miss ? C_BANK_MISSING : row_hi ? C_HI_TEXT
+                                                        : (active ? C_CHECK_BOX : C_STEM_OFF_FG);
         if (lit)
             fill_rect(fb, x, y, w, h, on_bg);
         else
             draw_rect_outline(fb, x, y, w, h, 2, off_c);
         const char *t = az_choice_label(i, b);
-        uint32_t tc = lit ? on_fg : (row_hi ? C_HI_TEXT : (active ? C_TEXT : C_STEM_OFF_FG));
+        uint32_t tc = lit    ? on_fg
+                      : miss ? C_BANK_MISSING
+                             : (row_hi ? C_HI_TEXT : (active ? C_TEXT : C_STEM_OFF_FG));
         if (!azmod_ttf_menu ||
             !azmod_ttf_menu(fb, x, y, w, h, t, c_btn_px(w, h, t), 0, 2, tc)) /* centered */
             draw_text(fb, x + (w - 5 * scale) / 2, y + (h - 7 * scale) / 2, t, scale, tc);

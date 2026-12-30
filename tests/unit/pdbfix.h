@@ -23,6 +23,7 @@ struct fx {
     int ntrk;
     const char *const *art; /* artwork rows 1..nart */
     int nart;
+    unsigned empty; /* bit t: table t has its index page alone, as a table without rows has */
 };
 
 static size_t fx_dstr(unsigned char *o, const char *s) {
@@ -83,9 +84,11 @@ static size_t fx_build(unsigned char *out, const struct fx *f) {
     enum {
         T = 14
     };
-    static const int data[T] = {1, 1, 1, 1, 1, 1, 0, 1, 1, 0, 0, 0, 0, 1};
+    int data[T] = {1, 1, 1, 1, 1, 1, 0, 1, 1, 0, 0, 0, 0, 1};
     unsigned idx[T], dp[T], ec[T], nxt = 1;
     for (int t = 0; t < T; t++) {
+        if (f->empty >> t & 1)
+            data[t] = 0;
         idx[t] = nxt++;
         dp[t] = data[t] ? nxt++ : idx[t];
     }
@@ -99,6 +102,9 @@ static size_t fx_build(unsigned char *out, const struct fx *f) {
         return 0;
     for (int t = 0; t < T; t++) {
         fx_page(out, idx[t], (unsigned) t, dp[t] != idx[t] ? dp[t] : ec[t], 0x64, rows, lens, 0);
+        ps_w32(out + (size_t) idx[t] * FX_PL + 0x28, idx[t]);
+        ps_w32(out + (size_t) idx[t] * FX_PL + 0x2c, dp[t] != idx[t] ? dp[t] : 0x03ffffff);
+        ps_w32(out + (size_t) idx[t] * FX_PL + 0x30, 0x03ffffff);
         if (dp[t] == idx[t])
             continue;
         int n = 0;

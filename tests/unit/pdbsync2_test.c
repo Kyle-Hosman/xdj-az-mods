@@ -14,7 +14,9 @@
  *   shrink  playlists deleted, so a table has fewer rows than pages: the rows are packed from
  *           its first page and every surplus page becomes a one-slot tombstone (never a 0-slot
  *           page, which sends rekordbox 7 into a runaway allocation), the index page's free
- *           list names exactly the pages with deleted slots, and the table grows back after.
+ *           list names exactly the pages with deleted slots, and the table grows back after;
+ *   ids     a new track's id is above every id the file still names: in the history, in a
+ *           playlist, in a removed track's row; a player's random number is not counted.
  * Controls (run.sh): each protection removed in turn. */
 #include <errno.h>
 #include <fcntl.h>
@@ -415,6 +417,107 @@ static void t_shrink(void) {
               walk_all(root) == 0);
 }
 
+/* a table that has never had a row: its index page is its first and last page */
+static void t_empty(void) {
+    static const unsigned T[] = {PT_GENRE, PT_ARTIST, PT_ALBUM, PT_LABEL, PT_KEY, PT_ART};
+    char dst[700], src[700], p[800];
+    int bad = 0;
+    sub("empty", dst, sizeof dst);
+    for (int i = 0; i < 6; i++) {
+        struct fx f = {T_DST, 1, 0, 0, 1u << T[i]};
+        ps_buf d;
+        unsigned id = 0, again = 0, pg[4];
+        if (fx_write(dst, &f))
+            exit(2);
+        pdb_path(dst, p, sizeof p);
+        if (ps_load(p, &d))
+            exit(2);
+        bad += ps_pages(&d, T[i], pg, 4) != 0 || ps_ensure(&d, T[i], "First", 0, &id) || ps_ensure(&d, T[i], "First", 0, &again) ||
+               id != 1 || again != 1 || ps_count(&d, T[i]) != 1 || ps_ensure(&d, T[i], "Second", 0, &id) || id != 2;
+        if (ps_pages(&d, T[i], pg, 4) != 1) {
+            bad++;
+        } else {
+            const unsigned char *x = ps_page(&d, pg[0]), *ip = ps_page(&d, ps_u32(ps_tab(&d, T[i]) + 8));
+            bad += x[0x1b] != 0x24 || ps_u32(ip + 0x2c) != pg[0] || ps_u32(ip + 0xc) != pg[0] || !ps_walk_ok(&d, x) || ps_open_ok(&d, 0) != 0;
+        }
+        free(d.b);
+    }
+    CHECK("empty table: each name table takes its first rows on a page of its own", bad == 0);
+    sub("empty-src", src, sizeof src);
+    struct fx fd = {T_DST, 0, 0, 0, 1u << PT_TRACK | 1u << PT_TREE | 1u << PT_ENTRY}, fs = {T_SRC, 3, 0, 0};
+    if (fx_write(dst, &fd) || fx_write(src, &fs))
+        exit(2);
+    const struct pdbs_track tr[] = {{"/Contents/a.mp3", 0, 0}, {"/Contents/c.mp3", 0, 0}};
+    CHECK("empty table: no tracks and no lists stays so", pdbs_sync(dst, 0, 0, 0, 0, 0, 0, 0, 0) == 1);
+    const struct pdbs_pl pl[] = {{9, 0, 0, 0, "Pasted"}};
+    const struct pdbs_item it[] = {{9, "/Contents/a.mp3"}, {9, "/Contents/c.mp3"}};
+    char nm[100];
+    CHECK("empty table: the first tracks and the first list", pdbs_sync(dst, src, pl, 1, it, 2, tr, 2, 0) == 0 && tree_name(dst, 9, nm, sizeof nm) == 0 &&
+                                                                  !strcmp(nm, "Pasted") && walk_all(dst) == 0);
+    trk_str(dst, "/Contents/c.mp3", 20, nm, sizeof nm);
+    CHECK("empty table: the tracks are there", !strcmp(nm, "/Contents/c.mp3"));
+}
+
+/* the id a new track gets on a stick with tracks 1..3, after change has been at its file */
+static unsigned new_id(void (*change)(ps_buf *d)) {
+    char dst[700], src[700], p[800];
+    ps_buf d;
+    struct ps_map ids = {0};
+    unsigned id = 0;
+    sub("ids-dst", dst, sizeof dst);
+    sub("ids-src", src, sizeof src);
+    static const struct fx_trk T[] = {{"/Contents/x.mp3", 0, 0}, {"/Contents/y.mp3", 0, 0}, {"/Contents/z.mp3", 0, 0}};
+    struct fx fd = {T, 3, 0, 0}, fs = {T_SRC, 3, 0, 0};
+    if (fx_write(dst, &fd) || fx_write(src, &fs))
+        exit(2);
+    pdb_path(dst, p, sizeof p);
+    if (ps_load(p, &d))
+        exit(2);
+    change(&d);
+    if (ps_write_file(p, d.b, d.n))
+        exit(2);
+    free(d.b);
+    const struct pdbs_track tr[] = {{"/Contents/x.mp3", 0, 0}, {"/Contents/y.mp3", 0, 0}, {"/Contents/a.mp3", 0, 0}};
+    const struct pdbs_pl pl[] = {{9, 0, 0, 0, "List"}};
+    const struct pdbs_item it[] = {{9, "/Contents/a.mp3"}};
+    if (pdbs_sync(dst, src, pl, 1, it, 1, tr, 3, 0) || walk_all(dst) || ps_load(p, &d))
+        return 0;
+    if (!ps_tracks(&d, &ids, 0))
+        ps_map_get(&ids, "/Contents/a.mp3", &id);
+    ps_map_free(&ids);
+    free(d.b);
+    return id;
+}
+static void add_ids(ps_buf *d, unsigned typ, unsigned at, unsigned id) {
+    unsigned char r[12] = {0};
+    ps_w32(r + at, id);
+    if (ps_append(d, typ, r, 12, 0) < 0)
+        exit(2);
+}
+static void ch_none(ps_buf *d) { (void) d; }
+static void ch_history(ps_buf *d) { add_ids(d, PT_HENTRY, 0, 7), add_ids(d, PT_HENTRY, 0, 2061933449); }
+static void ch_entry(ps_buf *d) { add_ids(d, PT_ENTRY, 4, 7), add_ids(d, PT_ENTRY, 4, 2061933449); }
+static void ch_removed(ps_buf *d) { /* track 3's row taken out: its bytes stay, its bit goes */
+    struct ps_map loc = {0};
+    unsigned at;
+    if (ps_tracks(d, 0, &loc) || !ps_map_get(&loc, "/Contents/z.mp3", &at))
+        exit(2);
+    unsigned char *pg = ps_page(d, at >> 16), *base = pg + d->pl;
+    ps_w16(pg + (at & 0xffff) + 2, 2 * 32); /* its slot, as rekordbox writes it */
+    ps_w16(base - 4, ps_u16(base - 4) & ~(1u << 2));
+    pg[0x19] = (pg[0x19] & 0x1f) | 2 << 5; /* two rows present */
+    pg[0x1b] |= 0x10;
+    if (ps_free_list(d, PT_TRACK) || ps_count(d, PT_TRACK) != 2)
+        exit(2);
+    ps_map_free(&loc);
+}
+static void t_ids(void) {
+    CHECK("ids: the next one after the highest track", new_id(ch_none) == 4);
+    CHECK("ids: above the one the history still names", new_id(ch_history) == 8);
+    CHECK("ids: above the one a playlist still names", new_id(ch_entry) == 8);
+    CHECK("ids: above a removed track's", new_id(ch_removed) == 4);
+}
+
 int main(void) {
     ut_suite = "export.pdb sync";
     const char *t = getenv("TMPDIR");
@@ -425,6 +528,8 @@ int main(void) {
     t_names();
     t_torn();
     t_shrink();
+    t_empty();
+    t_ids();
     fx_rmrf(g_tmp);
     return ut_summary();
 }

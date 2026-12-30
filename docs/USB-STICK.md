@@ -20,6 +20,7 @@
   MODS/               the mods, the deck-side scripts and the switches
   STEMS/              per-track stems (STEMS-FORMAT.md)
   DRUM ROLLS/         Drum Roll sample banks (DRUM-ROLLS-FORMAT.md)
+  SAMPLER/            Sampler sample banks (SAMPLER-FORMAT.md)
 ```
 
 | Folder | Read by | Notes |
@@ -28,6 +29,7 @@
 | `MODS/` | the boot loader, the boot hooks, azmod | a USB counts only when its `MODS/` holds a core or a switch ([Pick one USB](#step-by-step)); an empty `MODS/` does not |
 | `STEMS/` | azstem | any mounted USB; [STEMS-FORMAT.md](STEMS-FORMAT.md) |
 | `DRUM ROLLS/` | azstem | any mounted USB; [DRUM-ROLLS-FORMAT.md](DRUM-ROLLS-FORMAT.md) |
+| `SAMPLER/` | azstem | any mounted USB; [SAMPLER-FORMAT.md](SAMPLER-FORMAT.md) |
 
 - The AZ-MODS app creates `MODS`, `STEMS` and `DRUM ROLLS` at the root in those spellings.
   `STEMS/` and `DRUM ROLLS/` are found ignoring case; the loader tests `MODS` with a plain

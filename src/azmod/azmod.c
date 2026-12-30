@@ -46,6 +46,7 @@
 #include "bus_cfg.h"   /* settings word, color words and LED blocks the bus threads read */
 #include "pioneer_dir.h" /* PIONEER/ or .PIONEER/: where a stick's rekordbox export is */
 #include "bl_flip.h"   /* BEAT LOOP press: azmod's page flip or EP147's */
+#include "sampler_pads.h" /* the Sampler's decisions; the bus path uses smp_pads_held */
 #include "stem_fx_pads.h" /* pads 5-8 as Stem FX pads: tap latches, hold is momentary */
 #include "../common/azlogcap.h" /* every /tmp append is size-capped */
 #include "../common/azprot.h"   /* every write into EP147's image: unlock, write, restore */
@@ -736,6 +737,7 @@ static inline uint64_t bus_cfg(void) {
 #include "touch_read_guard.h"
 #include "bus_interpose.c"
 #include "drum_roll_display.c"
+#include "sampler_pads.c"
 
 /* ---- USB mod loader --------------------------------------------------------
  * The threat model is at the call site in the startup path. In short: a mod
@@ -1897,6 +1899,7 @@ static volatile int g_force_truemode = 0;
  * dg_slip_enum can still be overridden from a file. */
 #define DG_SLIP_ENUM_DEFAULT 7
 #define DG_KEYSHIFT_ENUM 8
+_Static_assert(DG_KEYSHIFT_ENUM == SMP_KEYSHIFT_MODE, "the Sampler's page is KEY SHIFT");
 static int dg_slip_enum = DG_SLIP_ENUM_DEFAULT;
 static _Atomic int g_true_mode; /* modeget_hook publishes the un-hijacked mode */
 /* EP147's own pad mode per deck, published by modeget_hook. Stored as m+1 so
@@ -1954,9 +1957,11 @@ static void rtick_hook(long self) {
     fxroll_apply();
     fxbars_tick();     /* drum roll VOLUME/PITCH bars on the Beat FX panel */
     __atomic_fetch_add(&g_rtick_n, 1, __ATOMIC_RELAXED);
+    src_view_tick();
     srcrow_repaint_if_needed(g_srcrow_model); /* NULL before the first getNumRows: a no-op */
     drum_tile_repaint_if_needed();
     drum_caption_repaint_if_needed();
+    sampler_caption_tick(); /* the SAMPLER caption in the KEY SHIFT slot, on a switch */
     banner_harness_tick();
     pl_tb_tick(); /* SELECT PLAYLIST banner + DONE */
     rowcache_settle_tick();

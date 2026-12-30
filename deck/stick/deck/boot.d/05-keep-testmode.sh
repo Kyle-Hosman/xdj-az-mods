@@ -24,7 +24,8 @@
 #
 # The hook uses tmpfiles' own exclusion, `x /tmp/testmode`. The rootfs is RAM, so this is
 # written every boot. It keeps the file stock wrote, value untouched; it creates
-# nothing and changes no other cleanup rule.
+# nothing and changes no other cleanup rule. `x /tmp/az*` does the same for the mods' own
+# folders, logs and state files, which are made before the clock is set, too.
 set -u
 LOG=${AZ_LOG:-/tmp/az-usbload.log}
 CONF=${AZ_TESTMODE_CONF:-/etc/tmpfiles.d/az-keep-testmode.conf}
@@ -37,9 +38,9 @@ done
 log(){ azlog_cap "$LOG"; echo "[testmode-hook $(date '+%H:%M:%S' 2>/dev/null || true)] $*" >> "$LOG" 2>/dev/null; }
 
 mkdir -p "${CONF%/*}" 2>/dev/null
-if printf '%s\n' '# az-mods: apl_start.sh needs /tmp/testmode on every EP147 start' 'x /tmp/testmode' > "$CONF.new" 2>/dev/null \
+if printf '%s\n' '# az-mods: apl_start.sh needs /tmp/testmode on every EP147 start' 'x /tmp/testmode' 'x /tmp/az*' > "$CONF.new" 2>/dev/null \
    && mv -f "$CONF.new" "$CONF" 2>/dev/null; then
-    log "wrote $CONF (x /tmp/testmode)"
+    log "wrote $CONF (x /tmp/testmode, x /tmp/az*)"
 else
     rm -f "$CONF.new" 2>/dev/null
     log "FAILED writing $CONF"

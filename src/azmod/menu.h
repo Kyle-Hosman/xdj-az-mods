@@ -34,11 +34,13 @@ typedef enum {
     AZ_CLOCK,      /* the Clock: its switch, time format and time zone (screen_overlays.c) */
     AZ_CLOCK_SET,  /* Set Time Manually: the date and time picker, opened from the Clock (screen_overlays.c) */
     AZ_BROWSE_VIEW, /* Browse View Mods: one row per Browse track list change (screen_overlays.c) */
+    AZ_VOCAL_IND,   /* Vocal Indicator: its switch and where the strip shows (screen_overlays.c) */
 } azmod_mode;
 #define AZMOD_HAVE_CLOCK_TZ_LIST 1 /* AZ_CLOCK_TZ exists (the menu dump names it) */
 #define AZMOD_HAVE_CLOCK_SCREEN 1  /* AZ_CLOCK exists (likewise) */
 #define AZMOD_HAVE_CLOCK_SET 1     /* AZ_CLOCK_SET exists (likewise) */
 #define AZMOD_HAVE_BROWSE_VIEW_SCREEN 1 /* AZ_BROWSE_VIEW exists (likewise) */
+#define AZMOD_HAVE_VOCAL_IND_SCREEN 1   /* AZ_VOCAL_IND exists (likewise) */
 #define AZMOD_HAVE_MENU_GLIDE 1 /* the lists glide on g_glide_ms (the menu dump steps that clock) */
 
 /* Deck count (bus/LED geometry). */
@@ -119,6 +121,7 @@ const char *azmod_live_version(void);
 #include "azmod-mod.h"
 #include "azfeatures.h"
 #include "azcm.h"
+#include "bank_avail.h" /* the bank rows: which banks can be picked */
 
 #define AZMOD_INFO_LINES 5 /* uptime, mem free, mem total, AZ-MODS version, IP + SSH */
 #define AZMOD_INFO_LINE_LEN \
@@ -163,6 +166,17 @@ typedef struct {
     bool drum_no_samples; /* azstem_drum_available() == 0: no DRUM ROLLS bank on the
                            * stick, so the drum roll shows as having nothing to play. azmod.c sets it
                            * per tick so menu.c needs no syscall for it. */
+    /* a slider row taken hold of, by the knob or a finger: its item + 1 (0 = none), and the
+     * value it had then (letting go saves only a changed one) */
+    int slider_held;
+    int slider_from;
+    bool sampler_no_samples; /* azstem_sampler_available() == 0: no SAMPLER bank on the stick
+                              * (sampler_pads.c sets it per tick) */
+    /* the bank rows' missing banks (bank_avail.h: bit b = Bank b+1 holds no sample azstem would
+     * load), drawn grayed and never selected; 0 while azstem has not answered. Set per tick by
+     * mod_menu_overlay.c (Drum Roll) and sampler_pads.c (Sampler). */
+    unsigned drum_banks_missing;
+    unsigned sampler_banks_missing;
     char update_line[AZMOD_UPDATE_LINES][AZMOD_UPDATE_LINE_LEN]; /* AZ_UPDATE text: azmod.c
         renders /tmp/az-modupdate/status (written by deck/lib/az-modupdate under the
         loader's watcher) into these; refreshed ~2/s while the screen is up */
@@ -285,6 +299,9 @@ bool azmod_input(azmod_state *s, const azmod_fb *fb, int touch_x, int touch_y, b
  * as the on-screen X. Returns true if azmod handled it (hook must swallow
  * it from EP147); false when the menu is closed (EP147 gets its native Back). */
 bool azmod_back(azmod_state *s);
+
+/* Let go of a held slider. True when its value changed: config_dirty is set, to be saved. */
+__attribute__((visibility("hidden"))) bool azmod_slider_drop(azmod_state *s);
 
 /* Touch drag inside the Update screen's changelog box, fed from azmod.c's X
  * events: phase 0 = press, 1 = motion, 2 = release; y in framebuffer pixels.

@@ -25,8 +25,8 @@ echo off > /tmp/testmode
 export AZ_TESTMODE_CONF=/etc/tmpfiles.d/az-keep-testmode.conf AZ_LOG=/tmp/kt.log
 rm -rf /etc/tmpfiles.d /tmp/kt.log
 sh "$HOOK"; rc=$?
-excl='[ "$(grep -v "^#" "$AZ_TESTMODE_CONF" 2>/dev/null)" = "x /tmp/testmode" ]'
-chk "k1 the exclusion is written (x /tmp/testmode, and no other rule)" "$excl"
+excl='[ "$(grep -v "^#" "$AZ_TESTMODE_CONF" 2>/dev/null | tr "\n" ",")" = "x /tmp/testmode,x /tmp/az*," ]'
+chk "k1 the exclusion is written (x /tmp/testmode and x /tmp/az*, and no other rule)" "$excl"
 chk "k2 /tmp/testmode itself is untouched" '[ "$(cat /tmp/testmode)" = off ]'
 chk "k3 exits 0" "[ $rc = 0 ]"
 chk "k4 no .new is left behind" '[ ! -e "$AZ_TESTMODE_CONF.new" ]'
@@ -39,11 +39,15 @@ rm -rf /etc/tmpfiles.d; : > /etc/tmpfiles.d   # a FILE where the directory shoul
 sh "$HOOK"; rc=$?
 chk "k7 the failure is logged and the boot carries on (exit 0)" "[ $rc = 0 ] && grep -q 'FAILED writing' \"\$AZ_LOG\""
 rm -f /etc/tmpfiles.d
-echo "== keep-testmode: CONTROL, a copy that writes no exclusion"
+echo "== keep-testmode: CONTROL, a copy that does not write the first exclusion"
 sed 's|'"'"'x /tmp/testmode'"'"'|'"'"'#'"'"'|' "$HOOK" > /tmp/kt-broken.sh
 cmp -s "$HOOK" /tmp/kt-broken.sh && { echo "FAIL fixture: the control mutation did not apply"; exit 1; }
 rm -rf /etc/tmpfiles.d; sh /tmp/kt-broken.sh
 ctl "k1 on a hook that writes no exclusion" "$excl"
+sed "s| 'x /tmp/az\*'||" "$HOOK" > /tmp/kt-broken.sh
+cmp -s "$HOOK" /tmp/kt-broken.sh && { echo "FAIL fixture: the second control mutation did not apply"; exit 1; }
+rm -rf /etc/tmpfiles.d; sh /tmp/kt-broken.sh
+ctl "k1 on a hook that keeps only /tmp/testmode" "$excl"
 unset AZ_TESTMODE_CONF AZ_LOG
 
 # ---- az-bootlog ------------------------------------------------------------------------

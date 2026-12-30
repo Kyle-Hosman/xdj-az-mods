@@ -128,6 +128,7 @@ typedef struct {
     long frames;          /* frames of data */
     long claim_frames;    /* data size the header claims (0 = frames) */
     int data_first;       /* write data before fmt */
+    int bad_float;        /* float data: NaN, +inf, -inf and far out of range */
 } wavspec;
 static void write_wav(const char *path, wavspec w) {
     FILE *f = fopen(path, "wb");
@@ -179,14 +180,18 @@ static void write_wav(const char *path, wavspec w) {
             fwrite("data", 1, 4, f);
             le32(f, claim);
             int isf = (w.ext_sub ? w.ext_sub : w.tag) == 3;
+            static const double bad[5] = {NAN, INFINITY, -INFINITY, 1e300, -1e30};
             if (isf && w.bits == 32) {
-                float v = 0.25f;
-                for (long i = 0; i < (long) dlen / 4; i++)
+                for (long i = 0; i < (long) dlen / 4; i++) {
+                    float v = !w.bad_float ? 0.25f : i % 5 == 3 ? 1e30f
+                                                                : (float) bad[i % 5];
                     fwrite(&v, 4, 1, f);
+                }
             } else if (isf && w.bits == 64) {
-                double v = 0.25;
-                for (long i = 0; i < (long) dlen / 8; i++)
+                for (long i = 0; i < (long) dlen / 8; i++) {
+                    double v = w.bad_float ? bad[i % 5] : 0.25;
                     fwrite(&v, 8, 1, f);
+                }
             } else {
                 for (long i = 0; i < (long) dlen; i++)
                     fputc((int) ((i * 7 + 3) & 0x7f), f); /* nonzero, below full scale */
@@ -249,6 +254,10 @@ static void test_wav(void) {
     CHECK("PCM 32 decodes", wav_case("pcm32", (wavspec) {1, 1, 44100, 32, .frames = 300}) == 300);
     CHECK("float 32 decodes", wav_case("f32", (wavspec) {3, 2, 44100, 32, .frames = 300}) == 300);
     CHECK("float 64 decodes", wav_case("f64", (wavspec) {3, 1, 44100, 64, .frames = 300}) == 300);
+    CHECK("float 32 of NaN, infinity and 1e30: decodes, every value in range",
+          wav_case("f32bad", (wavspec) {3, 1, 44100, 32, .frames = 300, .bad_float = 1}) == 300);
+    CHECK("float 64 of NaN, infinity and 1e300: decodes, every value in range",
+          wav_case("f64bad", (wavspec) {3, 2, 44100, 64, .frames = 300, .bad_float = 1}) == 300);
     CHECK("EXTENSIBLE PCM 24 decodes",
           wav_case("ext24", (wavspec) {1, 2, 44100, 24, .ext_sub = 1, .frames = 300}) == 300);
     CHECK("EXTENSIBLE float 32 decodes",
@@ -310,6 +319,12 @@ static void make_stick(long kick_frames, int bank2) {
         sh("mkdir -p '%s/Bank 2'", drums);
         snprintf(p, sizeof p, "%s/Bank 2/snare.wav", drums);
         write_wav(p, (wavspec) {1, 1, 44100, 16, .frames = 777});
+        /* Bank 3: a folder with nothing the loader takes (no slot name, not audio, a dot
+         * file): not reported as a bank */
+        sh("mkdir -p '%s/Bank 3'", drums);
+        snprintf(p, sizeof p, "%s/Bank 3/loop.wav", drums);
+        write_wav(p, (wavspec) {1, 1, 44100, 16, .frames = 500});
+        sh("touch '%s/Bank 3/kick.txt' '%s/Bank 3/._kick.wav'", drums, drums);
     }
 }
 static int tick_until(int max, int (*cond)(void)) {
@@ -345,6 +360,8 @@ static void test_service(void) {
     CHECK("a stick swapped at the same path is found again (banks re-scanned)", t > 0);
     CHECK("...and the selected bank is reloaded from the new stick", g_drum_smp[0].frames == 2000);
     CHECK("...within about a second (<= 7 ticks)", t > 0 && t <= 7);
+    CHECK("a bank folder with no usable sample is not a bank (Bank 3: mask 0x3)",
+          azstem_drum_available() == 3);
 
     sh("rm -rf '%s'", stick);
     t = tick_until(10, c_gone);

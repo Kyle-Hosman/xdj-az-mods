@@ -297,7 +297,7 @@ static void compose_pad_colors(azmod_state *s, const azmod_fb *fb, int rowh, int
     }
 }
 
-/* Overlays, the Clock or Browse View Mods: the switch (a group has none) and one row per setting
+/* Overlays, the Clock, Browse View Mods or Vocal Indicator: the switch (a group has none) and one row per setting
  * under it. */
 static void compose_overlays(azmod_state *s, const azmod_fb *fb, int rowh, int scale) {
     int head = sub_head(s->mode);
@@ -379,6 +379,10 @@ static void compose_main_list(azmod_state *s, const azmod_fb *fb, int rowh, int 
             if (ry + rh <= vtop || ry >= vbot)
                 continue; /* scrolled out of view */
         }
+        if (item_is_slider(i)) {
+            draw_slider_row(s, fb, i, scale);
+            continue;
+        }
         if (item_is_bank(i)) {
             draw_bank_button(s, fb, i, scale);
             continue;
@@ -388,6 +392,8 @@ static void compose_main_list(azmod_state *s, const azmod_fb *fb, int rowh, int 
      * to a working one; the row itself is the only place to say so. */
         if (i == AZF_DRUM_ROLL && s->drum_no_samples)
             label = "Drum Roll - no samples on USB";
+        if (i == AZF_SAMPLER && s->sampler_no_samples)
+            label = "Sampler - no samples on USB";
         if (i == AZF_PLAYLIST_EDITING && s->pledit_needs_reload)
             label = "Playlist Editing - Reload to apply";
         draw_row(s, fb, i, rowh, label, scale, C_TEXT);

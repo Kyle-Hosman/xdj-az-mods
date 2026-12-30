@@ -1516,8 +1516,7 @@ static int sm_title_prep(void *self, struct sm_tprep *t) {
     if (!w)
         return 0;
     uintptr_t vt = 0, lb = 0, p = (uintptr_t) self, par = 0, bb = 0, pb = 0, xy = 0;
-    if (row < 0 || (w & 7) || !own_q(w, &vt) || vt != TRACKLIST_WIDGET_VT ||
-        !own_q(w + 0x48, &lb) || !lb)
+    if ((w & 7) || !own_q(w, &vt) || vt != TRACKLIST_WIDGET_VT || !own_q(w + 0x48, &lb) || !lb)
         return 1;
     int own = 0;
     for (int d = 0; d < 6 && p; d++) {
@@ -1528,8 +1527,15 @@ static int sm_title_prep(void *self, struct sm_tprep *t) {
             break;
         }
     }
+    /* Not under this list's ListBox: the title this entry was made for is gone and its address
+     * now holds another label of the same class (a playlist row built after the track pane's
+     * rows were freed). That label is not a track title, and the caller must go on to the
+     * playlist rows with it: answering "a title" here leaves the playlist's row without its
+     * mark and its status never asked for again. */
     if (!own)
-        return 1;
+        return 0;
+    if (row < 0)
+        return 1; /* a drag remaps rows: no mark */
     /* only where the title is the row's right end: in the TRACK view the Key column is,
      * and sm_after_paint draws there */
     if (!own_q((uintptr_t) self + 0x18, &par) || !par || !own_q((uintptr_t) self + 0x20, &xy) ||

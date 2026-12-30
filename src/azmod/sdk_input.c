@@ -10,9 +10,9 @@
  * release store of its count.
  *
  * Each filter call is timed with the CPU's virtual counter. A filter that overruns its budget
- * SDK_FILTER_STRIKES times, cumulatively, is switched off until EP147 restarts: its
- * frames go on to EP147 untouched and the mod's log says so. Input frames reach filters only if
- * they arrived with a valid CRC, and bus_interpose.c re-stamps the CRC once after the chain.
+ * SDK_FILTER_STRIKES times in a row is switched off until EP147 restarts and the mod's log says
+ * so. Its frames then go on to EP147 untouched. Input frames reach filters only if they arrived
+ * with a valid CRC, and bus_interpose.c re-stamps the CRC once after the chain.
  *
  * Touch: the touch panel's descriptor is tracked by open() (bus_interpose.c); read() hands its
  * input events here while any touch filter is registered. Ownership of a touch is decided when
@@ -26,8 +26,16 @@
 #endif
 
 #define SDK_FILTER_MAX 32
-#define SDK_FILTER_BUDGET_US 200 /* one call; the bus thread reads ~1000 frames a second */
-#define SDK_FILTER_STRIKES 8     /* overruns before a filter is switched off until EP147 restarts */
+/* One call. A bus thread reads about a thousand frames a second and hands each to EP147 once it
+ * is through the core and the filters, so what a slow filter costs is the latency of every other
+ * control on its bus for that frame: the budget is one frame period. (It was a fifth of one: the
+ * bus thread is not a real-time thread, so being scheduled out once put a filter one strike
+ * from eight, with its own code at a few microseconds.) */
+#define SDK_FILTER_BUDGET_US 1000
+#define SDK_FILTER_STRIKES 8 /* overruns in a row before a filter is switched off until EP147 restarts */
+/* "In a row": each overrun within this time of the one before. One overrun now and then is the
+ * thread being scheduled out, not the filter; the count starts again. */
+#define SDK_STRIKE_WINDOW_US 1000000
 #define SDK_FRAME_MAX 256
 
 struct sdk_filter {
@@ -36,8 +44,9 @@ struct sdk_filter {
     az_frame_fn fn;
     void *user;
     int off;          /* __atomic: switched off (overruns) */
-    unsigned strikes; /* __atomic: overruns so far */
+    unsigned strikes; /* __atomic: overruns in a row so far */
     int gone;         /* __atomic: its mod was turned off live (sdk_input_forget) */
+    uint64_t last;    /* __atomic: ticks of the overrun before */
 };
 static struct sdk_filter g_sdk_ff[SDK_FILTER_MAX];
 static int g_sdk_ff_n;        /* __atomic: published entries */
@@ -50,6 +59,7 @@ struct sdk_touch_filter {
     int off; /* __atomic */
     unsigned strikes;
     int gone; /* __atomic */
+    uint64_t last; /* __atomic: ticks of the overrun before */
 };
 static struct sdk_touch_filter g_sdk_tf[CM_MAX];
 static int g_sdk_tf_n; /* __atomic */
@@ -74,24 +84,35 @@ static inline uint64_t sdk_ticks(void) {
 #endif
 }
 static uint64_t g_sdk_budget_ticks; /* SDK_FILTER_BUDGET_US in sdk_ticks units, set at init */
+static uint64_t g_sdk_window_ticks; /* SDK_STRIKE_WINDOW_US, the same */
 static void sdk_timing_init(void) {
 #if defined(__aarch64__) && defined(__linux__)
     uint64_t f;
     __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(f));
     g_sdk_budget_ticks = f / 1000000ull * SDK_FILTER_BUDGET_US;
+    g_sdk_window_ticks = f / 1000000ull * SDK_STRIKE_WINDOW_US;
 #else
     g_sdk_budget_ticks = SDK_FILTER_BUDGET_US * 1000ull;
+    g_sdk_window_ticks = SDK_STRIKE_WINDOW_US * 1000ull;
 #endif
 }
 
-/* A call ran over: count it, and switch the filter off at the limit (logged once). A filter on
- * two buses runs on two bus threads, so the count is atomic. */
-static void sdk_strike(cm_mod *c, unsigned *strikes, int *off, const char *what) {
-    if (__atomic_add_fetch(strikes, 1, __ATOMIC_RELAXED) != SDK_FILTER_STRIKES)
+/* A call ran over: count it as one in a row when the overrun before was just now, else as the
+ * first; switch the filter off at the limit (logged once). A filter on two buses runs on two bus
+ * threads, so the count is atomic. */
+static void sdk_strike(cm_mod *c, unsigned *strikes, int *off, uint64_t *last, const char *what) {
+    const uint64_t now = sdk_ticks(), before = __atomic_load_n(last, __ATOMIC_RELAXED);
+    unsigned s = __atomic_load_n(strikes, __ATOMIC_RELAXED), n;
+    do {
+        n = !before || now - before > g_sdk_window_ticks ? 1 : s + 1;
+    } while (!__atomic_compare_exchange_n(strikes, &s, n, 0, __ATOMIC_RELAXED, __ATOMIC_RELAXED));
+    __atomic_store_n(last, now, __ATOMIC_RELAXED);
+    if (n < SDK_FILTER_STRIKES)
         return;
     __atomic_store_n(off, 1, __ATOMIC_RELEASE);
-    cm_logf(c, 1, "%s switched off for this session: it took longer than %d us %d times", what,
-            SDK_FILTER_BUDGET_US, SDK_FILTER_STRIKES);
+    if (n == SDK_FILTER_STRIKES)
+        cm_logf(c, 1, "%s switched off for this session: it took longer than %d us %d times in a row", what,
+                SDK_FILTER_BUDGET_US, SDK_FILTER_STRIKES);
 }
 
 /* ---- registration (from init() only) ------------------------------------------------- */
@@ -125,7 +146,7 @@ static int cm_frame_filter(const char *id, unsigned bus_mask, az_frame_fn fn, vo
         cm_logf(c, 1, "frame_filter refused: %d filters are registered already", SDK_FILTER_MAX);
         return -1;
     }
-    g_sdk_ff[n] = (struct sdk_filter) {c, bus_mask, fn, user, 0, 0, 0};
+    g_sdk_ff[n] = (struct sdk_filter) {.c = c, .mask = bus_mask, .fn = fn, .user = user};
     __atomic_or_fetch(&g_sdk_ff_bus, buses, __ATOMIC_RELAXED);
     __atomic_store_n(&g_sdk_ff_n, n + 1, __ATOMIC_RELEASE);
     return 0;
@@ -153,7 +174,7 @@ static int cm_touch_filter(const char *id, az_touch_fn fn, void *user) {
         cm_logf(c, 1, "touch_filter refused: %d touch filters are registered already", CM_MAX);
         return -1;
     }
-    g_sdk_tf[n] = (struct sdk_touch_filter) {c, fn, user, 0, 0, 0};
+    g_sdk_tf[n] = (struct sdk_touch_filter) {.c = c, .fn = fn, .user = user};
     __atomic_store_n(&g_sdk_tf_n, n + 1, __ATOMIC_RELEASE);
     return 0;
 }
@@ -177,7 +198,7 @@ static int sdk_filter_run(int bus, unsigned char *f, int len) {
         uint64_t t0 = sdk_ticks();
         int r = ff->fn(bus, f, len, ff->user);
         if (sdk_ticks() - t0 > g_sdk_budget_ticks)
-            sdk_strike(ff->c, &ff->strikes, &ff->off, "frame filter");
+            sdk_strike(ff->c, &ff->strikes, &ff->off, &ff->last, "frame filter");
         g_cm_in_frame = 0;
         cm_leave(ff->c);
         ran = 1;
@@ -211,7 +232,7 @@ static void sdk_filter_copy(int bus, const unsigned char *f, int len, int every_
         uint64_t t0 = sdk_ticks();
         ff->fn(bus, copy, m, ff->user);
         if (sdk_ticks() - t0 > g_sdk_budget_ticks)
-            sdk_strike(ff->c, &ff->strikes, &ff->off, "frame filter");
+            sdk_strike(ff->c, &ff->strikes, &ff->off, &ff->last, "frame filter");
         g_cm_in_frame = 0;
         cm_leave(ff->c);
         memcpy(copy, f, (size_t) m); /* the next filter sees the frame as it arrived */
@@ -235,7 +256,7 @@ static int sdk_touch_decide(const az_touch *t) {
         uint64_t t0 = sdk_ticks();
         int r = tf->fn(t, tf->user);
         if (sdk_ticks() - t0 > g_sdk_budget_ticks)
-            sdk_strike(tf->c, &tf->strikes, &tf->off, "touch filter");
+            sdk_strike(tf->c, &tf->strikes, &tf->off, &tf->last, "touch filter");
         g_cm_in_frame = 0;
         cm_leave(tf->c);
         if (r == AZ_TOUCH_TAKE)
@@ -281,7 +302,7 @@ static void sdk_touch_read(void *buf, ssize_t r) {
                     uint64_t t0 = sdk_ticks();
                     tf->fn(&t, tf->user);
                     if (sdk_ticks() - t0 > g_sdk_budget_ticks)
-                        sdk_strike(tf->c, &tf->strikes, &tf->off, "touch filter");
+                        sdk_strike(tf->c, &tf->strikes, &tf->off, &tf->last, "touch filter");
                     g_cm_in_frame = 0;
                     cm_leave(tf->c);
                 }

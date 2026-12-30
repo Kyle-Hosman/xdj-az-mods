@@ -434,6 +434,11 @@ static void cp_m_variant(const char *p, char *out, size_t n) {
 /* "-- AZMOD art\t<content path>\t<art path>": a spool comment naming the art a copy wrote
  * for a track (cp_track_sql, ls_art_fix) */
 #define LS_ART_TAG "-- AZMOD art\t"
+/* A new track's id on the target: above every one a track has or a playlist or history list still
+ * names, so an old list never shows it in a removed track's place. Numbers over 16777215 in a list
+ * are a player's own, for tracks of other drives. */
+#define CP_CID_IN(t) " UNION ALL SELECT MAX(content_id) FROM " t " WHERE content_id<16777216"
+#define CP_CID_HIST CP_CID_IN("history_content") /* ls_no_history takes it out again */
 /* One track's rows (artists, refs, images, album, content) + its playlist_content
  * row into playlist `plsel` (an SQL expression naming the destination playlist).
  * dedupe 1: no row when the track is already in that playlist (a track pasted onto an
@@ -529,7 +534,8 @@ static char *cp_track_sql(char *o, char *end, const struct cp_trk *t, const char
         "releaseDate,"
         "dateCreated,dateAdded,path,fileName,fileSize,fileType,bitrate,bitDepth,samplingRate,isrc,"
         "isHotCueAutoLoadOn,analysisDataFilePath,analysedBits,masterDbId,masterContentId,"
-        "contentLink) SELECT (SELECT COALESCE(MAX(content_id),0)+1 FROM content),");
+        "contentLink) SELECT (SELECT COALESCE(MAX(i),0)+1 FROM (SELECT MAX(content_id) i FROM "
+        "content" CP_CID_IN("playlist_content") CP_CID_HIST ")),");
     const int plain1[] = {CPF_TITLE, CPF_TFS, CPF_SUB, CPF_BPM, CPF_LEN, CPF_TRACKNO, CPF_DISCNO};
     for (unsigned k = 0; k < 7; k++) {
         LIT(plain1[k]);
@@ -3044,6 +3050,15 @@ static void ls_source_hint(const char *buf, char *out, size_t n) {
         return;
     snprintf(out, n, "/media/usb/%.*s", (int) k, name);
 }
+/* For a library without a history_content table: it has no history that could name an id, so that
+ * part of a new track's id (CP_CID_HIST) is blanked. Only the copy's own text, which stands before
+ * the line's first literal. */
+static void ls_no_history(char *l) {
+    char *h = strncmp(l, "INSERT INTO content ", 20) ? 0 : strstr(l, CP_CID_HIST);
+    const char *q = strchr(l, '\'');
+    if (h && (!q || h < q))
+        memset(h, ' ', sizeof CP_CID_HIST - 1);
+}
 #define LS_SPOOL_CAP (1 << 20) /* 1 MB cap per spool */
 /* One spool file, on the library thread, read into buf (LS_SPOOL_CAP bytes: per call, since
  * every stick's library thread applies its own). 0 = applied (deleted); <0 = not applied. */
@@ -3110,6 +3125,13 @@ static int ls_apply_buf(void *conn, uintptr_t cache, const char *path, char *buf
         return -4;
     }
     int rc = lp_exec(conn, "BEGIN", 0), done = 0;
+    /* only a table that is known to be missing is left out: one that cannot be read fails the spool */
+    long long hist[1] = {0};
+    const int nohist =
+        sq_row(conn,
+               "SELECT COUNT(*) FROM sqlite_master WHERE name='history_content' COLLATE NOCASE", 0,
+               -1, hist, 1) == 1 &&
+        !hist[0];
     for (char *l = buf; !rc && l && *l;) {
         char *e = strchr(l, 0x01);
         if (e)
@@ -3117,6 +3139,8 @@ static int ls_apply_buf(void *conn, uintptr_t cache, const char *path, char *buf
         while (*l == ' ' || *l == '\t' || *l == '\r')
             l++;
         if (*l && strncmp(l, "--", 2)) {
+            if (nohist)
+                ls_no_history(l);
             rc = lp_exec(conn, l, 0);
             if (!rc)
                 done++;

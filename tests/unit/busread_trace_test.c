@@ -35,6 +35,7 @@
 #define NEXT(p, name) ((void) 0)
 #include "bus_cfg.h"
 #include "bl_flip.h"
+#include "sampler_pads.h" /* smp_pads_held */
 #include "stem_fx_pads.h"
 #include "drag_handoff.h"
 #include "mm_resume.h"
@@ -126,6 +127,10 @@ static int bl_swap(void) { return env_bl_swap; }
 static int drum_mode_is_slip(int d, int ld) { return env_slip[(d * 7 + ld) & 3]; }
 static int stems_page(int d, int ld) { return env_stems_page[(d * 5 + ld) & 3]; }
 static int pad_mode_fresh(int d, int ld) { return env_fresh[(d + ld) & 3]; }
+/* the Sampler's own page gate (sampler_pads.c): on a page the drum roll does not hold */
+static int sampler_page(int d, int ld) { return !env_slip[(d * 7 + ld) & 3] && (env_fresh[(d + ld) & 3] & 1); }
+static void erp_pads_sampler(uint8_t *eb, int ld, int off, unsigned padbits, unsigned rise8,
+                             int crc_in);
 static long now_ms(void) { return (long) clock_ms; }
 static long long drag_now_ms(void) { return clock_ms; }
 static FILE *azlog_open(const char *p, const char *m) {
@@ -176,6 +181,15 @@ static ssize_t (*next_read)(int, void *, size_t) = fake_read;
 #define read bus_read
 #include BI_INC
 #undef read
+/* sampler_pads.c's pad handler, without azstem: every pad bit kept from EP147 */
+static void erp_pads_sampler(uint8_t *eb, int ld, int off, unsigned padbits, unsigned rise8,
+                             int crc_in) {
+    (void) ld, (void) rise8;
+    if ((padbits & 0xFFu) && crc_in) {
+        eb[off] = 0;
+        frame_crc_stamp(eb, 28);
+    }
+}
 
 static void stamp(uint8_t *f, size_t len) {
     uint16_t c = crc16_x25(f, len);

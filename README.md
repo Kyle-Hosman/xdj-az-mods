@@ -100,6 +100,7 @@ Your deck is now exactly as it started before modding.
 | [**Remote Stems**](#remote-stems) | Make stems for a track or a whole playlist from the deck, sent to your computer over WiFi |
 | [**Playlist Editing**](#playlist-editing) | Move, copy, paste, rename and remove tracks, playlists and folders on the deck |
 | [**Drum Roll**](#drum-roll) | A sample roll instrument on the X-PAD, locked to the deck's BPM |
+| [**Sampler**](#sampler) | Eight one-shot sample pads per deck on the KEY SHIFT pad page |
 | [**60 FPS Waveforms**](#60-fps-waveforms) | Lifts the stock ~30 FPS waveform cap to 60 |
 | [**Themes**](#themes) | A light Day theme for bright rooms, plus four dark color themes |
 | [**Community Mods**](#community-mods) | Browse, install and manage mods made by other developers from the Mod Menu |
@@ -186,6 +187,16 @@ The **MIC 2** EQ knobs shape the roll on both decks. **HI** is the volume:
 are an octave down or up.
 
 <p align="center"><img src="images/drumroll.png" width="520" alt="Drum roll armed"></p>
+
+### Sampler
+
+Eight sample pads per deck. With the Sampler on, the **KEY SHIFT** pad page plays your
+samples: each pad plays its sample once, pressing it again restarts it, and different pads
+play together. It plays on a stopped or empty deck too. Four banks of your own samples, in a
+`SAMPLER` folder on your USB, which the AZ-MODS app fills for you. Turn it on, pick the bank and
+set the **Volume** under **Sampler** in the Mod Menu: a slider from 0% to 200%, 100% by default.
+Tap or drag it, or press the knob on it, turn, and press again. All samples play at about the same
+loudness, leveled as the bank loads; your files are not changed.
 
 ### 60 FPS Waveforms
 

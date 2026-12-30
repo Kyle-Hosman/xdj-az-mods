@@ -2,8 +2,9 @@
 /* The community mods' frame and touch filters (guest/azmod/sdk_input.c), built natively against
  * stand-ins for the community host. Each case asks one question a mod author relies on:
  * registration only from init(), edits reach EP147, AZ_FRAME_EATEN stops the chain, raw and
- * observe-only buses hand out copies, a filter that keeps overrunning is switched off, and a
- * touch is offered once, when the finger lands, then belongs to whoever took it until it lifts.
+ * observe-only buses hand out copies, a filter that keeps overrunning is switched off (overruns
+ * in a row, not overruns hours apart), and a touch is offered once, when the finger lands, then
+ * belongs to whoever took it until it lifts.
  * run.sh also builds it from mutated copies of sdk_input.c; each must fail. */
 #define _GNU_SOURCE
 #include <stdarg.h>
@@ -108,7 +109,7 @@ static int f_scribble(int bus, unsigned char *f, int len, void *u) {
 static int f_slow(int bus, unsigned char *f, int len, void *u) {
     (void) bus, (void) f, (void) len, (void) u;
     calls_a++;
-    struct timespec t = {0, 300000}; /* 300 us: over the 200 us budget */
+    struct timespec t = {0, 1500000}; /* 1.5 ms: over the 1 ms budget */
     nanosleep(&t, NULL);
     return AZ_FRAME_OK;
 }
@@ -146,7 +147,7 @@ static int f_touch_owner(const az_touch *t, void *u) { /* counts every call whil
 static int f_touch_slow(const az_touch *t, void *u) { /* takes everything, too slowly */
     (void) t, (void) u;
     t_owner_reports++;
-    struct timespec ts = {0, 300000};
+    struct timespec ts = {0, 1500000}; /* over the 1 ms budget */
     nanosleep(&ts, NULL);
     return AZ_TOUCH_TAKE;
 }
@@ -228,6 +229,25 @@ int main(void) {
     CHECK("a slow filter is switched off after its strikes", calls_a == SDK_FILTER_STRIKES);
     CHECK("the other mods' filters keep running", calls_b == SDK_FILTER_STRIKES + 3);
     CHECK("the switch-off is logged to the slow mod", g_mods[0].logs == 1 && strstr(g_mods[0].last, "switched off"));
+
+    /* in a row: an overrun long after the one before is the first again, so a filter that is
+     * scheduled out now and then is never switched off. The window is a second; shortened here
+     * so the gaps between the overruns are longer than it without a slow test. */
+    reset();
+    g_sdk_in_init = 1;
+    cm_frame_filter("mod-a", erp, f_slow, NULL);
+    g_sdk_in_init = 0;
+    const uint64_t window = g_sdk_window_ticks;
+    g_sdk_window_ticks = g_sdk_budget_ticks / 10;
+    for (int i = 0; i < SDK_FILTER_STRIKES + 3; i++)
+        sdk_filter_run(AZ_BUS_ERP_IN, f, 30);
+    CHECK("overruns apart are each the first: the filter keeps running",
+          calls_a == SDK_FILTER_STRIKES + 3 && !__atomic_load_n(&g_sdk_ff[0].off, __ATOMIC_ACQUIRE) && g_mods[0].logs == 0);
+    g_sdk_window_ticks = window;
+    for (int i = 0; i < SDK_FILTER_STRIKES; i++)
+        sdk_filter_run(AZ_BUS_ERP_IN, f, 30);
+    CHECK("overruns in a row, each right after the one before, switch it off",
+          calls_a == 2 * SDK_FILTER_STRIKES + 2 && __atomic_load_n(&g_sdk_ff[0].off, __ATOMIC_ACQUIRE) && g_mods[0].logs == 1);
 
     /* touch */
     struct input_event ev[4];

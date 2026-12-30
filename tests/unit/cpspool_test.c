@@ -33,7 +33,8 @@ static const char *SCHEMA =
     "isHotCueAutoLoadOn,analysisDataFilePath,analysedBits,masterDbId,masterContentId,contentLink);"
     "CREATE TABLE playlist(playlist_id INTEGER PRIMARY KEY, sequenceNo, name, image_id, attribute,"
     " playlist_id_parent);"
-    "CREATE TABLE playlist_content(playlist_id, content_id, sequenceNo);";
+    "CREATE TABLE playlist_content(playlist_id, content_id, sequenceNo);"
+    "CREATE TABLE history_content(history_id, content_id, sequenceNo);";
 
 static void trk(struct cp_trk *t, const char *path, const char *title) {
     memset(t, 0, sizeof *t);
@@ -151,5 +152,22 @@ int main(void) {
           count(db, "SELECT COUNT(*) FROM content WHERE title='C D E\tF'") == 1);
     CHECK("the list name arrives with a space", count(db, "SELECT COUNT(*) FROM playlist WHERE name='Set 2'") == 1);
     sqlite3_close(db);
+
+    /* ids that only a list still names, and a player's number for a track of another drive */
+    static const char *const NAMED[] = {"INSERT INTO history_content VALUES(1,7,1),(1,2061933449,2)",
+                                        "INSERT INTO playlist_content VALUES(3,7,1),(3,2061933449,2)"};
+    for (int i = 0; i < 2; i++) {
+        db = fresh();
+        sqlite3_exec(db, "INSERT INTO content(content_id,title,path) VALUES(5,'Z','/Contents/z.mp3')", 0, 0, 0);
+        sqlite3_exec(db, NAMED[i], 0, 0, 0);
+        trk(&t[0], "/Contents/a.mp3", "A");
+        trk(&t[1], "/Contents/b.mp3", "B");
+        g_cp.ntrk = 2;
+        CHECK(i ? "new ids are above the one a playlist still names, a player's own number not counted"
+                : "new ids are above the one the history still names, a player's own number not counted",
+              apply(db) == SQLITE_OK && count(db, "SELECT content_id FROM content WHERE title='A'") == 8 &&
+                  count(db, "SELECT content_id FROM content WHERE title='B'") == 9);
+        sqlite3_close(db);
+    }
     return ut_summary();
 }

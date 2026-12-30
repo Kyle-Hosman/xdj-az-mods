@@ -1579,7 +1579,9 @@ static void pl_lane(uintptr_t fw, int h, int render) {
         for (int k = 0; k < n && k < 16; k++) {
             uintptr_t c = *(volatile uintptr_t *) (kids + 8 * k);
             int *cb = pl_stock(c, 0, &slot);
-            if (still)
+            if (still && cb && *(volatile uintptr_t *) c == PM_PLAYHEAD_VT)
+                pl_move(c, 0, 0, 0, 0); /* its x stays EP147's own */
+            else if (still)
                 pl_restore(c);
             else if (cb)
                 g_pl_moved[slot].c = 0;
@@ -1605,7 +1607,9 @@ static void pl_lane(uintptr_t fw, int h, int render) {
         if (cv == OD_UNDER_VT || cv == OD_BEAT_VT) /* the rows at the box's foot stay there */
             pl_bounds(c, cb[0], h - (bb[3] - cb[1]), cb[2], cb[3]);
         else if (cv == PM_PLAYHEAD_VT)
-            pl_bounds(c, cb[0], cb[1], cb[2], h);
+            /* EP147 moves the playhead only when its column changes (Waveform Current Position),
+             * so an older x written here would stay: its x and width are left as they are */
+            pl_move(c, 1, 0, 0, h - cb[3]);
     }
     if (*(volatile int *) (o + OD_RENDER_H) != render)
         *(volatile int *) (o + OD_RENDER_H) = render;

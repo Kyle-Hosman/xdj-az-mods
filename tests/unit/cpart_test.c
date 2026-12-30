@@ -49,7 +49,8 @@ static const char *SCHEMA =
     "isHotCueAutoLoadOn,analysisDataFilePath,analysedBits,masterDbId,masterContentId,contentLink);"
     "CREATE TABLE playlist(playlist_id INTEGER PRIMARY KEY, sequenceNo, name, image_id, attribute,"
     " playlist_id_parent);"
-    "CREATE TABLE playlist_content(playlist_id, content_id, sequenceNo);";
+    "CREATE TABLE playlist_content(playlist_id, content_id, sequenceNo);"
+    "CREATE TABLE history_content(history_id, content_id, sequenceNo);";
 
 /* the target stick: its rows, and which of their art files exist */
 static const char *TARGET =

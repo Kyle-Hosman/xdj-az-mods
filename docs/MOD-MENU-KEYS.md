@@ -33,6 +33,9 @@ the table and `features.def` disagree.
 | `drum-roll` | Drum Roll | toggle | - | 0 = off, 1 = on |
 | `drum-roll-bank` | Bank | choice | drum-roll | 0 = "1", 1 = "2", 2 = "3", 3 = "4" |
 | `drum-roll-paused-deck` | Paused Deck | choice | drum-roll | 0 = "Master", 1 = "Own Track" |
+| `sampler` | Sampler | toggle | - | 0 = off, 1 = on |
+| `sampler-bank` | Bank | choice | sampler | 0 = "1", 1 = "2", 2 = "3", 3 = "4" |
+| `sampler-volume` | Volume | choice | sampler | 0 = "0%", 1 = "5%", 2 = "10%", 3 = "15%", 4 = "20%", 5 = "25%", 6 = "30%", 7 = "35%", 8 = "40%", 9 = "45%", 10 = "50%", 11 = "55%", 12 = "60%", 13 = "65%", 14 = "70%", 15 = "75%", 16 = "80%", 17 = "85%", 18 = "90%", 19 = "95%", 20 = "100%", 21 = "105%", 22 = "110%", 23 = "115%", 24 = "120%", 25 = "125%", 26 = "130%", 27 = "135%", 28 = "140%", 29 = "145%", 30 = "150%", 31 = "155%", 32 = "160%", 33 = "165%", 34 = "170%", 35 = "175%", 36 = "180%", 37 = "185%", 38 = "190%", 39 = "195%", 40 = "200%" |
 | `fps60-waveforms` | 60 FPS Waveforms | toggle | fps60 | 0 = off, 1 = on |
 | `fps60-ui` | 60 FPS UI | toggle | fps60 | 0 = off, 1 = on |
 | `playlist-editing` | Playlist Editing | toggle | - | 0 = off, 1 = on |
@@ -49,15 +52,15 @@ the table and `features.def` disagree.
 | `overlay-clock-seconds` | Show Seconds | toggle | overlay-clock | 0 = off, 1 = on |
 | `column-edit` | Column Edit | toggle | browse-view | 0 = off, 1 = on |
 | `preview-hot-cues` | Preview Hot Cues | toggle | browse-view | 0 = off, 1 = on |
+| `vocal-indicator` | Vocal Indicator | toggle | extras | 0 = off, 1 = on |
+| `vocal-indicator-waveform` | Above Waveform | toggle | vocal-indicator | 0 = off, 1 = on |
+| `vocal-indicator-preview` | Above Preview | toggle | vocal-indicator | 0 = off, 1 = on |
 | `beat-jump-2-first` | BEAT JUMP 2 First | toggle | extras | 0 = off, 1 = on |
 | `fine-vinyl-speed` | Fine Vinyl Speed Adjust | toggle | extras | 0 = off, 1 = on |
 | `bt-auto-connect` | Bluetooth Auto-Connect | toggle | extras | 0 = off, 1 = on |
 | `bt-remember-channel` | Remember Selected Channel | toggle | extras | 0 = off, 1 = on |
 | `hide-track-title` | Hide Track Title | toggle | extras | 0 = off, 1 = on |
 | `deck-key-title` | Key in Track Title | toggle | extras | 0 = off, 1 = on |
-| `vocal-indicator` | Vocal Indicator | toggle | extras | 0 = off, 1 = on |
-| `vocal-indicator-waveform` | Above Waveform | toggle | vocal-indicator | 0 = off, 1 = on |
-| `vocal-indicator-preview` | Above Preview | toggle | vocal-indicator | 0 = off, 1 = on |
 | `phase-meter` | Phase Meter | toggle | extras | 0 = off, 1 = on |
 | `compact-track-info` | Compact Track Info | toggle | extras | 0 = off, 1 = on |
 | `deck-order-4deck` | 4 DECK Order 1 2 3 4 | toggle | extras | 0 = off, 1 = on |

@@ -342,7 +342,7 @@ static void c_btns_at(const azmod_fb *fb, int left, int it, int rw, bool tall, s
 }
 /* whether sub-option row it (not the pane's own switch row) is tall in left's pane */
 static bool c_row_tall(const azmod_fb *fb, int left, int it) {
-    if (it == left || az_kind(left) == AZ_ROW_GROUP || az_n_choices(it) < 2)
+    if (it == left || az_kind(left) == AZ_ROW_GROUP || az_n_choices(it) < 2 || item_is_slider(it))
         return false;
     struct c_btns q;
     c_btns_at(fb, left, it, dock_w(fb), false, &q);
@@ -360,6 +360,8 @@ static int c_rowdesc_w(const azmod_fb *fb, int left, int it) {
         return right - fb->w / 40 - box;
 #endif
     int lx = c_label_dx(fb, left, it);
+    if (item_is_slider(it))
+        return right - lx;
     if (az_kind(left) == AZ_ROW_GROUP)
         return right - box - lx; /* a member: a box or a chevron at its right end */
     if (c_row_tall(fb, left, it) || az_n_choices(it) == 2)
@@ -381,8 +383,14 @@ static int c_row_extra(const azmod_fb *fb, int left, int it) {
 }
 /* sub-option row it's height in left's pane: the normal height or a tall row's, plus its
  * description's further lines */
+/* a slider row: its label's line, and under it the track's band (the touch target) */
+static int c_slider_band(const azmod_fb *fb) {
+    return fb->h * 60 / 800;
+}
 static int c_row_h(const azmod_fb *fb, int left, int it) {
     int gh = c_grow_h(fb);
+    if (item_is_slider(it))
+        return c_rrowh(fb) + c_slider_band(fb) + c_row_extra(fb, left, it);
     return (c_row_tall(fb, left, it) ? 2 * gh : gh) + c_row_extra(fb, left, it);
 }
 /* a GROUP pane's first member row: under the pane's description, however many lines it has */
@@ -463,6 +471,15 @@ static void c_bank_rect(const azmod_fb *fb, int left, int row, int it, int b, in
     *w = q.bw;
     *h = q.bh;
 }
+/* A slider row's track: from the label's left edge to the row's right margin, in the middle of
+ * the row's lower band. */
+static void c_slider_track(const azmod_fb *fb, int left, int row, int it, int *x0, int *cy, int *w) {
+    int rx, ry, rw, rh, half = slider_side(fb) / 2;
+    c_detail_rect(fb, left, row, &rx, &ry, &rw, &rh);
+    *x0 = rx + c_label_dx(fb, left, it) + half;
+    *w = rx + rw - fb->w / 40 - half - *x0;
+    *cy = ry + rh - c_slider_band(fb) / 2 - fb->h * 4 / 800;
+}
 /* A two-way CHOICE instead of a checkbox, for settings where neither side is
  * "off": exactly one of the two buttons lit (the row's choices, features.def).
  * [BEAT LOOP][BEAT LOOP 2], [PRESS][SHIFT + PRESS], [Color][Mono]. */
@@ -504,6 +521,7 @@ static const char *c_rowdesc(int it) {
 static int g_last_left = -1;
 /* The mode the right pane shows for a left item, with no row focused. */
 static void c_select(azmod_state *s, int it) {
+    azmod_slider_drop(s);
     if (it != s->left_sel)
         c_glide_put(&g_rgl, &g_rglpx, &g_rscroll, 0);
     s->left_sel = it;
@@ -590,13 +608,18 @@ static bool c_left_has_box(int it) {
            (r && r->d.kind == AZ_ROW_GROUP && r->d.on_activate) || it == AZI_COMMUNITY;
 }
 static void c_bank(azmod_state *s, int it, int pick) { /* a bank radio: exactly one live */
-    if (!az_active(it))
-        return;
+    if (!az_active(it) || bank_is_missing(item_banks_missing(s, it), pick))
+        return; /* a bank not on the stick is never selected */
     az_set(it, pick);
     s->config_dirty = true;
     flash_and_activate(s, it);
 }
 static void c_activate(azmod_state *s, int it) { /* a right-pane row by knob press */
+    if (item_is_slider(it)) { /* the press takes hold; turning then changes it */
+        if (az_active(it))
+            slider_take(s, it);
+        return;
+    }
     if (cm_open_row(s, it)) /* a mod's SCREEN row: its page */
         return;
     if (az_kind(it) == AZ_ROW_ACTION) { /* Reload; a mod's action runs its callback */
@@ -613,7 +636,7 @@ static void c_activate(azmod_state *s, int it) { /* a right-pane row by knob pre
         s->menu_sel = 0;
         return;
     }
-    if (sub_screen(it)) { /* Extras > Overlays, Clock or Browse View Mods: its screen, likewise */
+    if (sub_screen(it)) { /* Extras > Overlays, Clock, Browse View Mods or Vocal Indicator: its screen */
         s->mode = sub_screen(it);
         s->pane = 1;
         s->menu_sel = 0;
@@ -632,7 +655,7 @@ static void c_activate(azmod_state *s, int it) { /* a right-pane row by knob pre
     }
 #endif
     if (item_is_bank(it)) { /* the knob cycles the bank */
-        c_bank(s, it, (az_get(it) + 1) % az_n_choices(it));
+        c_bank(s, it, bank_step(item_banks_missing(s, it), az_n_choices(it), az_get(it)));
         return;
     }
     c_toggle(s, it);
@@ -657,7 +680,9 @@ static struct {
     bool on, moved, cm; /* cm: a press on the Community Mods home page (screen_community.c) */
     int x0, y0, s0, l0, ctl; /* s0 / l0: the right pane's (or the Community page's) and the left list's offset at the press */
     long t0;
+    int slider, sx, sw; /* a gesture that began on a slider: its item + 1, its track */
 } g_rdrag;
+#define C_SLIDER_PART 0xff /* c_ctl_at's part for a slider's track */
 static long g_mnow; /* ms, set by azmod.c before each touch event */
 void azmod_menu_clock(long ms) {
     g_mnow = ms;
@@ -675,6 +700,7 @@ static void c_press(int tx, int ty, int ctl, bool cm, int s0) {
     g_rdrag.l0 = g_lscroll;
     g_rdrag.t0 = g_mnow;
     g_rdrag.ctl = ctl;
+    g_rdrag.slider = 0;
     g_mhit = ctl >= 0 ? "press:control" : "press:no-control";
 }
 const char *azmod_menu_last_hit(void) {
@@ -733,6 +759,14 @@ static int c_ctl_at(azmod_state *s, const azmod_fb *fb, int tx, int ty) {
         if (!in_rect(tx, ty, x, y - pad, w, h + 2 * pad))
             continue;
         int it = r[k];
+        if (item_is_slider(it)) { /* the row's lower band, along the whole track */
+            int x0, cy, tw, hs = slider_side(fb);
+            c_slider_track(fb, pn, k, it, &x0, &cy, &tw);
+            if (az_active(it) &&
+                in_rect(tx, ty, x0 - hs, cy - c_slider_band(fb) / 2, tw + 2 * hs, c_slider_band(fb)))
+                return (k << 8) | C_SLIDER_PART;
+            continue;
+        }
         if (az_kind(it) == AZ_ROW_ACTION) { /* Reload: the row is its button */
             if (in_rect(tx, ty, x, y, w, h))
                 return k << 8;
@@ -897,7 +931,32 @@ static int c_input(azmod_state *s, const azmod_fb *fb, int tx, int ty, bool touc
         int ctl = c_ctl_at(s, fb, tx, ty);
         bool caught = tx < c_lw(fb) ? c_glide_catch(&g_lgl, &g_lglpx, &g_lscroll)
                                     : c_glide_catch(&g_rgl, &g_rglpx, &g_rscroll);
+        if (tx >= c_lw(fb) && ctl >= 0 && ctl < 0x10000 && (ctl & 0xff) == C_SLIDER_PART) {
+            /* a slider takes the finger at once: it never scrolls the pane. The value jumps
+             * there and follows the finger (azmod_pane_drag); the lift saves it. */
+            int r[AZI_COUNT], m = c_detail(c_pane(s), r), k = ctl >> 8, x0, cy, tw;
+            if (k < m) {
+                c_press(tx, ty, ctl, false, g_rscroll);
+                c_slider_track(fb, c_pane(s), k, r[k], &x0, &cy, &tw);
+                g_rdrag.slider = r[k] + 1;
+                g_rdrag.sx = x0;
+                g_rdrag.sw = tw;
+                s->pane = 1;
+                s->menu_sel = r[k];
+                slider_take(s, r[k]);
+                slider_set(r[k], slider_value_at(r[k], x0, tw, tx));
+            }
+            return 1;
+        }
         c_press(tx, ty, caught ? -1 : ctl, false, g_rscroll); /* a flinging list is only caught */
+        return 1;
+    }
+    if (s->slider_held && s->pane == 1) { /* the knob turns the held slider, stopping at its ends */
+        int it = s->slider_held - 1;
+        if (d)
+            slider_set(it, az_get(it) + (d > 0 ? 1 : -1));
+        if (click)
+            azmod_slider_drop(s);
         return 1;
     }
     if (s->pane == 0) {
@@ -954,6 +1013,22 @@ int azmod_pane_drag(azmod_state *s, const azmod_fb *fb, int x, int y, int phase)
         g_rdrag.on = false;
         g_mhit = "drop:menu-closed";
         return 0;
+    }
+    if (g_rdrag.slider) {
+        int it = g_rdrag.slider - 1;
+        if (s->slider_held != g_rdrag.slider) { /* let go by BACK under the finger */
+            g_rdrag.on = false;
+            g_mhit = "drop:slider-let-go";
+            return 0;
+        }
+        bool changed = slider_set(it, slider_value_at(it, g_rdrag.sx, g_rdrag.sw, x));
+        if (phase == 1) {
+            g_mhit = "motion:slider";
+            return changed;
+        }
+        g_rdrag.on = false;
+        g_mhit = "release:slider";
+        return azmod_slider_drop(s) ? 2 : 1;
     }
     bool cm = g_rdrag.cm;
     if (cm && !cm_home_live(s)) { /* the page changed or closed under the finger */
@@ -1157,6 +1232,8 @@ static void c_draw_right(azmod_state *s, const azmod_fb *fb) { /* a mod's settin
     const char *note = 0;
     if (it0 == AZF_DRUM_ROLL && s->drum_no_samples)
         note = "No drum roll samples on this USB.";
+    if (it0 == AZF_SAMPLER && s->sampler_no_samples)
+        note = "No samples on this USB.";
     if (it0 == AZF_PLAYLIST_EDITING && s->pledit_needs_reload)
         note = "Reload to apply.";
     if (it0 == AZI_RELOAD && s->reload_pending)
@@ -1265,6 +1342,18 @@ static void c_draw_right_body(azmod_state *s, const azmod_fb *fb) {
             c_draw_wrapped(fb, x + fb->w / 40 + indent + icx, y + rh - fb->h * 10 / 800, c_rowdesc(it),
                            dpx, lh, hi ? C_HI_TEXT : C_TEXT_DIM, c_rowdesc_w(fb, it0, it));
         }
+        if (item_is_slider(it)) { /* the value on the label's line, the track under it */
+            bool held = s->slider_held == it + 1;
+            const char *v = az_choice_label(it, az_get(it));
+            int rh = c_rrowh(fb), x0, cy, tw, vw = menu_text_w(v, rpx);
+            int vx = x + w - fb->w / 40 - vw, vy = y + fb->h * 4 / 800, vh = rh - fb->h * 8 / 800;
+            if (held)
+                fill_rect(fb, vx - fb->w / 128, vy, vw + fb->w / 64, vh, C_HI);
+            c_text(fb, vx, vy, 0, vh, v, rpx, held ? C_HI_TEXT : ink);
+            c_slider_track(fb, it0, k, it, &x0, &cy, &tw);
+            draw_slider(fb, it, x0, cy, tw, active, held);
+            continue;
+        }
         if (c_is_choice(it)) { /* two buttons, one lit */
             for (int b = 0; b < 2; b++) {
                 int qx, qy, qw, qh;
@@ -1285,13 +1374,21 @@ static void c_draw_right_body(azmod_state *s, const azmod_fb *fb) {
                 int qx, qy, qw, qh;
                 c_bank_rect(fb, it0, k, it, b, &qx, &qy, &qw, &qh);
                 bool lit = active && az_get(it) == b; /* a press always lands on the live bank */
-                uint32_t on_bg = hi ? C_HI_TEXT : C_HI, on_fg = hi ? C_HI : C_HI_TEXT;
+                bool miss = active && bank_is_missing(item_banks_missing(s, it), b);
+                uint32_t on_bg = miss ? C_STEM_OFF_FG : hi ? C_HI_TEXT
+                                                           : C_HI,
+                         on_fg = miss ? C_HI_TEXT : hi ? C_HI
+                                                       : C_HI_TEXT;
                 if (lit)
                     fill_rect(fb, qx, qy, qw, qh, on_bg);
                 else
                     draw_rect_outline(fb, qx, qy, qw, qh, 2,
-                                      hi ? C_HI_TEXT : (active ? C_CHECK_BOX : C_STEM_OFF_FG));
-                c_btn_text(fb, qx, qy, qw, qh, az_choice_label(it, b), lit ? on_fg : ink);
+                                      miss ? C_BANK_MISSING
+                                      : hi ? C_HI_TEXT
+                                           : (active ? C_CHECK_BOX : C_STEM_OFF_FG));
+                c_btn_text(fb, qx, qy, qw, qh, az_choice_label(it, b),
+                           lit ? on_fg : miss ? C_BANK_MISSING
+                                              : ink);
             }
         } else if (c_has_box(it)) {
             int sz = fb->h * 20 / 800; /* one size for every checkbox */

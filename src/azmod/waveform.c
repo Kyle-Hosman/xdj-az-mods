@@ -578,6 +578,7 @@ static void wavepaint_hook(long self, long g) {
      * destroys and rebuilds pad-grid children, so inside a paint traversal
      * EP147 walks freed children and SIGSEGVs (garbled waveforms first). */
     drum_tiles_enforce(); /* selected sample / armed pad 8 -> art index */
+    sampler_tiles_enforce(); /* the Sampler's KEY SHIFT tiles -> blank pad art */
     stem_selfpoke();
     /* ov_refresh_if_needed() runs from rtick_hook so a stem toggle reaches the
      * deck-strip previews on every screen, not only while this view paints. */

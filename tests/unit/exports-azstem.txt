@@ -32,6 +32,11 @@ azstem_frames
 azstem_has_stems
 azstem_play_obs
 azstem_present
+azstem_sampler_available
+azstem_sampler_bank
+azstem_sampler_pad
+azstem_sampler_state
+azstem_sampler_volume
 azstem_stem_eq
 azstem_stem_fx
 azstem_stem_fx_config

@@ -873,10 +873,40 @@ static void srcrow_resume(void *m, int level) {
     __atomic_store_n(&g_srcrow_repaint, 1, __ATOMIC_RELEASE);
     SRCROW_TRACE(12, "RESUME: level=%d ours=%d\n", level, ours);
 }
+/* Which SourceSelectView there is, and whether it is the screen in front: once per repaint tick,
+ * a few loads. The title bar's middle is the point that has to be free. */
+static _Atomic uintptr_t g_src_view[1];
+static void src_view_note(void *c) {
+    if (wref_get(&g_src_view[0]) != (uintptr_t) c && wref_track(g_src_view, 1, 0))
+        wref_set(&g_src_view[0], (uintptr_t) c);
+}
+static void src_view_tick(void) {
+    static uintptr_t last_over;
+    static int known;
+    uintptr_t c = wref_get(&g_src_view[0]), over = 0;
+    int top = c ? view_on_top(c, 102, 35, &over) : -1;
+    if (top >= 0)
+        known = 1;
+    else if (known)
+        top = 0; /* it answered before: gone, or a tree that is not as expected, is not SOURCE */
+    int was = __atomic_exchange_n(&g_src_on_top, top, __ATOMIC_RELAXED);
+    if ((was == top && over == last_over) || !scrntrace_on())
+        return;
+    last_over = over;
+    FILE *f = azlog_open("/tmp/azmod-scrn.log", "a");
+    if (!f)
+        return;
+    uintptr_t vt = 0;
+    if (over)
+        own_q(over, &vt);
+    fprintf(f, "[%lld] SRC-TOP %d (was %d) under vt=%lx\n", (long long) now_ms(), top, was, (unsigned long) vt);
+    fclose(f);
+}
 /* SourceSelectView::setVisible. Hide: fold everything. Show: make sure the row is
  * in the table and the list is sized for it; EP147 sizes the list only on its own
  * device events, so a SOURCE view entered before any of them would clip our row. */
 static void src_setvis_hook(void *c, int visible) {
+    src_view_note(c);
     /* Control for the shortcut trace: whatever dismisses SOURCE passes here first.
      * Reads state, writes nothing. */
     {

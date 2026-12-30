@@ -18,6 +18,7 @@ interoperate with it.
 | [USB-STICK.md](USB-STICK.md) | the folders AZ-MODS uses, every file under `MODS/`, how the deck chooses a USB and loads the mods at boot, the restart policy, the crash-loop guard, and every settings file the release builds read |
 | [STEMS-FORMAT.md](STEMS-FORMAT.md) | `STEMS/`: how a folder is matched to a track, the stem files and their encoding, `source.json`, writing a folder safely |
 | [DRUM-ROLLS-FORMAT.md](DRUM-ROLLS-FORMAT.md) | `DRUM ROLLS/`: banks, sample naming and order, accepted audio, writing a bank safely |
+| [SAMPLER-FORMAT.md](SAMPLER-FORMAT.md) | `SAMPLER/`: banks, the pad file names, when samples load, writing a bank |
 | [MOD-MENU-KEYS.md](MOD-MENU-KEYS.md) | the stable key of every official Mod Menu setting, as stored in `azmod.conf` and read by community mods |
 
 ## Systems

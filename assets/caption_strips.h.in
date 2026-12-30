@@ -1,16 +1,26 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* caption_strips.h - the two pad-caption strips the DRUM ROLL caption
- * swap flips between, embedded in azmod (see drum_roll_display.c caption_pointer_set).
+/* caption_strips.h - the pad-caption strips azmod points EP147's pad-title table at
+ * (drum_roll_display.c caption_pointer_set, sampler_display.c sampler_caption_set).
+ *
+ * EP147 reads a FIXED number of bytes from each pointer, whatever the image's own length:
+ * 0x2c0 for the SLIP LOOP slot (entry 3 word 1) and 0x2c1 for the KEY SHIFT slot (entry 3
+ * word 0). Each array is therefore its PNG followed by zero bytes up to that size, so the read
+ * never runs past the array; drum_roll_display.c asserts the sizes at build time.
  *
  * g_caption_drumroll_png - composed from native caption glyphs by
  *   compose_drumroll.py, a project tool, not included (D KEYBOARD, R SAMPLER,
- *   U AUTO LOOP, M SAMPLER, O/L SLIP LOOP).
+ *   U AUTO LOOP, M SAMPLER, O/L SLIP LOOP). 603 bytes of PNG.
  * g_caption_sliploop_png - the NATIVE SLIP LOOP strip, extracted from
  *   EP147 rodata (file offset = vaddr 0x2d8c300 - 0x400000). This is
- *   what the caption must show when pad 8 is not latched. */
+ *   what the caption must show when pad 8 is not latched. 704 bytes of PNG.
+ * g_caption_sampler_png - the NATIVE SAMPLER strip (vaddr 0x2d8b130 on 1.30), its pixels
+ *   re-encoded without loss to fit the KEY SHIFT slot's 0x2c1 bytes (the original is 797).
+ *   578 bytes of PNG. */
 
-static const unsigned char g_caption_drumroll_png[] = {/*@asset g_caption_drumroll_png 603 d2aa6e919bcca48a0a1a0051873ec6eceef10474dcff008f335bd18e9beae7e9 present@*/};
+static const unsigned char g_caption_drumroll_png[] = {/*@asset g_caption_drumroll_png 704 de12f8f42205b554543f566c9cc7ba1a8f4dc3caa64dd6fcaee04d3bb3b8c348 present@*/};
 static const unsigned g_caption_drumroll_png_len = sizeof g_caption_drumroll_png;
 
 static const unsigned char g_caption_sliploop_png[] = {/*@asset g_caption_sliploop_png 704 8014e427d4d5e3b037e8428f81e293472d8c9a59b4b954e2ac347d60016e05a7 present@*/};
 static const unsigned g_caption_sliploop_png_len = sizeof g_caption_sliploop_png;
+
+static const unsigned char g_caption_sampler_png[] = {/*@asset g_caption_sampler_png 705 e615f621618c22ba7903eac1f7a588ca219477fbc686786e2cb886ed53f6b265 present@*/};

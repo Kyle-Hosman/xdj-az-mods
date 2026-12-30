@@ -98,7 +98,7 @@ echo "stripped payload staged + sh -n OK: $S; MODS/deck staged: $D"
 # AZ_BOOT_WINDOW: a container's /proc/uptime is the docker VM's, so without it every
 # loader run would count as "long after boot" and the restart policy would hold back the
 # restarts the older suites assert. restart.sh sets its own window per case.
-[ $# -gt 0 ] && SUITES="$*" || SUITES="lint clguard ports mirror hooks poststart gate restart bootlogo uninstall renotify watch trust modupdate community remotestems logcap sshprio boothooks savelogs stickconf deckcmds"
+[ $# -gt 0 ] && SUITES="$*" || SUITES="lint clguard ports mirror hooks poststart gate restart bootlogo uninstall renotify watch trust modupdate community remotestems logcap sshprio boothooks savelogs stickconf deckcmds wifilease"
 # Git Bash on Windows rewrites /paths in arguments ("/t/x.sh" -> "T:/x.sh"); Docker
 # Desktop takes the /g/... host paths as they are. Only docker gets the switch: python
 # above still needs its arguments converted. A no-op elsewhere.

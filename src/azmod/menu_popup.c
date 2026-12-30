@@ -1679,10 +1679,11 @@ static int mp_visible(uintptr_t b) {
  * many tracks it queues, in gray (the Tag List's rows, a playlist's
  * count from the stems mark's own lookup (sm_pl_count)); not known yet: (REMOTE). */
 static int g_mp_bs_cancel; /* the button says CANCEL STEMS (the row is in the queue) */
-static void mp_show_stems(uintptr_t bs, const struct plsnap *sn) {
-    /* CANCEL STEMS: a track in the Remote Stems queue, or a playlist
-     * holding one. Sets 0 and 1 (its 210 px twin) carry this button's static art, so the
-     * label is swapped there; folders and the Tag List keep MAKE STEMS. */
+/* CANCEL STEMS: a track in the Remote Stems queue, or a playlist holding one. Sets 0
+ * and 1 (its 210 px twin) carry this button's static art, so the label is swapped
+ * there; folders and the Tag List keep MAKE STEMS. Both layouts label the button
+ * here, so what it says and what a click does always agree. */
+static void mp_stems_label(uintptr_t bs, const struct plsnap *sn) {
     int cancel = g_mp_bs_pl == 0 ? sm_queued_cid(sn->any_cid)
                  : g_mp_bs_pl == 1 && !sn->sel_folder
                      ? sm_pl_busy(sn->sel_pl, sn->sel_title, sn->any_media) > 0
@@ -1692,6 +1693,9 @@ static void mp_show_stems(uintptr_t bs, const struct plsnap *sn) {
         g_mp_bs_cancel = cancel;
     else
         g_mp_bs_cancel = 0;
+}
+static void mp_show_stems(uintptr_t bs, const struct plsnap *sn) {
+    mp_stems_label(bs, sn);
     if (g_mp_bs_cancel) {
         mp_show(bs, 0, 1, 1);
         return;
@@ -1845,6 +1849,7 @@ static void mp_place_stems(uintptr_t c) {
         g_mp_bf_on = 1;
     }
     if (bs) {
+        mp_stems_label(bs, &sn);
         mp_show(bs, 0, 1, 1);
         g_mp_bs_on = 1;
     }

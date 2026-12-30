@@ -822,6 +822,7 @@ static void *flusher(void *arg) {
             read_stems();
         PH(3);
         drum_service(); /* drum-roll bank discovery / load */
+        sampler_service(); /* Sampler bank discovery / load / free */
         PH(4);
         drum_grid_service();       /* drum-roll beat grid: parse per track change (off RT) */
         sfx_service();             /* Stem FX: retire faded-out effects */

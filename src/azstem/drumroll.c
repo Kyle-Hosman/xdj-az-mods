@@ -10,6 +10,11 @@
  * azmod owns input and calls the azstem_drum_* exports; this file owns
  * discovery, decoding, the voice scheduler and the mix.
  *
+ * The stick search (smp_find_folder), the folder identity check (smp_dir_same), the
+ * decoders (drum_decode_wav, decode_ogg_stereo_44100) and the bank-swap wait
+ * (smp_rt_quiesce) are shared with the Sampler (sampler.c, included after this file):
+ * one loader and one quiesce protocol for both instruments.
+ *
  * Threading: the mix runs on the audio thread (no allocation, syscalls or
  * locks); everything else runs on the flusher thread.
  */
@@ -164,17 +169,27 @@ static unsigned drum_rd_u32(const unsigned char *p) {
 static unsigned drum_rd_u16(const unsigned char *p) {
     return (unsigned) p[0] | ((unsigned) p[1] << 8);
 }
+/* A float sample from a file, held to -1..1: a damaged or hand-made file can hold anything,
+ * and what is read here goes into the deck's audio. Not a number = silence. */
+static float drum_clean_f(float f) {
+    return f >= -1.f && f <= 1.f ? f : f > 1.f ? 1.f
+                                   : f < -1.f  ? -1.f
+                                               : 0.f;
+}
 /* One sample frame -> float in -1..1. The caller has already validated (bits, isfloat). */
 static float drum_pcm_to_f(const unsigned char *p, int bits, int isfloat) {
     if (isfloat) {
         if (bits == 32) {
             float f;
             memcpy(&f, p, 4);
-            return f;
+            return drum_clean_f(f);
         }
         double d;
         memcpy(&d, p, 8);
-        return (float) d;
+        /* bounded before the narrowing: a double outside float's range is not convertible */
+        return d >= -1.0 && d <= 1.0 ? (float) d : d > 1.0 ? 1.f
+                                               : d < -1.0  ? -1.f
+                                                           : 0.f;
     }
     switch (bits) {
     case 8:
@@ -338,18 +353,19 @@ static int drum_dir_named(const char *parent, const char *name, char *out, size_
     closedir(d);
     return found;
 }
-/* Locate `DRUM ROLLS` on a mounted stick. Mirrors find_stems_base's roots and
- * depth so a stick that works for stems works for drum rolls. */
-static int drum_find_base(char *out, size_t outsz) {
-    const char *e = getenv("AZSTEM_DRUM_DIR");
+/* Locate the folder `name` on a mounted stick (`env`, when set to a directory, wins).
+ * Mirrors find_stems_base's roots and depth so a stick that works for stems works for
+ * drum rolls and samples. */
+static int smp_find_folder(const char *name, const char *env, char *out, size_t outsz) {
+    const char *e = getenv(env);
     if (e && *e && is_dir(e)) {
         snprintf(out, outsz, "%s", e);
         return 1;
     }
-    /* Not /mnt: that is the internal eMMC library, which never holds DRUM ROLLS. */
+    /* Not /mnt: that is the internal eMMC library, which never holds these folders. */
     static const char *roots[] = {"/media/usb", "/run/media", "/media"};
     for (size_t r = 0; r < sizeof roots / sizeof roots[0]; r++) {
-        if (drum_dir_named(roots[r], "DRUM ROLLS", out, outsz))
+        if (drum_dir_named(roots[r], name, out, outsz))
             return 1;
         DIR *d = opendir(roots[r]);
         if (!d)
@@ -362,7 +378,7 @@ static int drum_find_base(char *out, size_t outsz) {
             snprintf(sub, sizeof sub, "%s/%s", roots[r], de->d_name);
             if (!is_dir(sub))
                 continue;
-            if (drum_dir_named(sub, "DRUM ROLLS", out, outsz)) {
+            if (drum_dir_named(sub, name, out, outsz)) {
                 closedir(d);
                 return 1;
             }
@@ -375,7 +391,7 @@ static int drum_find_base(char *out, size_t outsz) {
                     continue;
                 char sub2[1600];
                 snprintf(sub2, sizeof sub2, "%s/%s", sub, de2->d_name);
-                if (is_dir(sub2) && drum_dir_named(sub2, "DRUM ROLLS", out, outsz)) {
+                if (is_dir(sub2) && drum_dir_named(sub2, name, out, outsz)) {
                     closedir(d2);
                     closedir(d);
                     return 1;
@@ -386,6 +402,9 @@ static int drum_find_base(char *out, size_t outsz) {
         closedir(d);
     }
     return 0;
+}
+static int drum_find_base(char *out, size_t outsz) {
+    return smp_find_folder("DRUM ROLLS", "AZSTEM_DRUM_DIR", out, outsz);
 }
 /* "hihat" also matches "hi-hat"/"hi hat"; everything is substring + case
  * insensitive so "01 Kick.wav" and "KICK.WAV" both land in slot 0. */
@@ -416,33 +435,55 @@ static int drum_is_audio(const char *fn) {
     const char *d = strrchr(fn, '.');
     return d && (!strcasecmp(d, ".wav") || !strcasecmp(d, ".ogg"));
 }
-/* Which banks exist, as a bitmask (bit 0 = Bank 1). Lets the menu gray out
- * rows for banks that are not on the stick instead of failing on tap. */
+/* 1 when directory `dir` holds a file `usable` accepts: a name its bank loader would load
+ * (dot files never). Shared by Drum Roll and the Sampler (sampler.c); flusher thread. */
+static int smp_dir_has(const char *dir, int (*usable)(const char *)) {
+    DIR *d = opendir(dir);
+    if (!d)
+        return 0;
+    struct dirent *de;
+    int found = 0;
+    while (!found && (de = readdir(d)))
+        found = de->d_name[0] != '.' && usable(de->d_name);
+    closedir(d);
+    return found;
+}
+/* a file drum_load_bank would take: .wav/.ogg named for one of the four slots */
+static int drum_file_usable(const char *fn) {
+    return drum_is_audio(fn) && drum_slot_for_name(fn) >= 0;
+}
+/* Which banks hold a sample, as a bitmask (bit 0 = Bank 1). The Mod Menu grays a bank outside
+ * it (a missing folder, or one with nothing the loader would take) and never selects it. */
 static void drum_scan_banks(void) {
     int mask = 0;
     if (atomic_load_explicit(&g_drum_have_base, memory_order_relaxed)) {
         for (int b = 1; b <= DRUM_BANKS; b++) {
             char want[64], path[1200];
             snprintf(want, sizeof want, "Bank %d", b);
-            if (drum_dir_named(g_drum_base, want, path, sizeof path))
+            if (drum_dir_named(g_drum_base, want, path, sizeof path) &&
+                smp_dir_has(path, drum_file_usable))
                 mask |= 1 << (b - 1);
         }
     }
     atomic_store_explicit(&g_drum_banks_seen, mask, memory_order_relaxed);
 }
 
-/* Wait (flusher only) until no audio block is inside drum_mix_block. The caller has
- * already cleared g_drum_loaded with a seq_cst store; drum_mix_block increments
- * g_drum_rt_inflight (seq_cst) before it loads g_drum_loaded (seq_cst), so a block
- * either is counted here or sees the gate closed and touches nothing. 1 = quiet. */
-static int drum_rt_quiesce(void) {
+/* Wait (flusher only) until no audio block is inside an instrument's mix, counted by
+ * `inflight`. The caller has already cleared that instrument's loaded flag with a seq_cst
+ * store; the mix increments `inflight` (seq_cst) before it loads the flag (seq_cst), so a
+ * block either is counted here or sees the gate closed and touches nothing. 1 = quiet. */
+static int smp_rt_quiesce(_Atomic int *inflight) {
     for (int ms = 0; ms < DRUM_QUIESCE_MS; ms++) {
-        if (atomic_load_explicit(&g_drum_rt_inflight, memory_order_seq_cst) == 0)
+        if (atomic_load_explicit(inflight, memory_order_seq_cst) == 0)
             return 1;
         struct timespec ts = {0, 1000000};
         nanosleep(&ts, NULL);
     }
-    return atomic_load_explicit(&g_drum_rt_inflight, memory_order_seq_cst) == 0;
+    return atomic_load_explicit(inflight, memory_order_seq_cst) == 0;
+}
+/* drum_mix_block's counter: see smp_rt_quiesce. */
+static int drum_rt_quiesce(void) {
+    return smp_rt_quiesce(&g_drum_rt_inflight);
 }
 
 /* Load one bank's four samples. Flusher thread only.
@@ -547,12 +588,15 @@ static void drum_load_bank(int bank) {
     logln("drum: bank %d active", bank);
 }
 
-/* 1 while g_drum_base is still the directory drum_service resolved: it exists and
- * has the same (dev, ino). One stat(), on the flusher. */
-static int drum_base_same(void) {
+/* 1 while `path` is still the directory resolved as (dev, ino): it exists and has the
+ * same identity. One stat(), on the flusher. */
+static int smp_dir_same(const char *path, dev_t dev, ino_t ino) {
     struct stat st;
-    return stat(g_drum_base, &st) == 0 && S_ISDIR(st.st_mode) && st.st_dev == g_drum_base_dev &&
-           st.st_ino == g_drum_base_ino;
+    return stat(path, &st) == 0 && S_ISDIR(st.st_mode) && st.st_dev == dev && st.st_ino == ino;
+}
+/* 1 while g_drum_base is still the directory drum_service resolved. */
+static int drum_base_same(void) {
+    return smp_dir_same(g_drum_base, g_drum_base_dev, g_drum_base_ino);
 }
 
 /* Called from the 200 ms flusher loop. Finds the stick, notices when it goes away or

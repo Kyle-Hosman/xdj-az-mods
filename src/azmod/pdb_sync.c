@@ -78,6 +78,7 @@ enum {
     PT_KEY = 5,
     PT_TREE = 7,
     PT_ENTRY = 8,
+    PT_HENTRY = 12, /* history_entries */
     PT_ART = 13
 };
 
@@ -431,6 +432,45 @@ static int ps_tracks(const ps_buf *d, struct ps_map *ids, struct ps_map *loc) {
     }
     return 0;
 }
+/* An id above this in a list is not one of this library's: a player notes a track of another drive
+ * under a random 32-bit number. */
+#define PS_ID_LAST 0xffffffu
+/* The highest track id this file names: its tracks, playlist entries and history entries, removed
+ * rows included while their bytes are still in the page. A new track's id is above it, so a list
+ * that still names a removed track never shows another one. -1 = a table cannot be read. */
+static int ps_track_top(const ps_buf *d, unsigned *top) {
+    static const struct {
+        unsigned typ, at, len; /* the id's place in a row, the row's shortest length */
+    } T[] = {{PT_TRACK, 0x48, 0x88}, {PT_ENTRY, 4, 12}, {PT_HENTRY, 0, 12}};
+    static unsigned pg[PS_MAXPAGES];
+    *top = 0;
+    for (int t = 0; t < 3; t++) {
+        const int np = ps_tab(d, T[t].typ) ? ps_pages(d, T[t].typ, pg, PS_MAXPAGES) : 0;
+        if (np < 0)
+            return -1;
+        for (int i = 0; i < np; i++) {
+            const unsigned char *p = ps_page(d, pg[i]);
+            const unsigned n = ps_slots(p), used = ps_u16(p + 0x1e);
+            if ((n + 15) / 16 * 0x24 > d->pl - PS_HDR)
+                return -1;
+            for (unsigned k = 0; k < n; k++) {
+                const unsigned base = d->pl - k / 16 * 0x24;
+                const unsigned o = ps_u16(p + base - 6 - 2 * (k % 16)) + PS_HDR;
+                const int here = ps_u16(p + base - 4) >> (k % 16) & 1;
+                if (o + T[t].len > d->pl)
+                    continue;
+                /* a removed row whose place was given to another: past the heap, or not its own slot */
+                if (!here && (o + T[t].len > PS_HDR + used ||
+                              (T[t].typ == PT_TRACK && ps_u16(p + o + 2) != (k * 32 & 0xffff))))
+                    continue;
+                const unsigned id = ps_u32(p + o + T[t].at);
+                if (id > *top && (id <= PS_ID_LAST || (here && T[t].typ == PT_TRACK)))
+                    *top = id;
+            }
+        }
+    }
+    return 0;
+}
 static int ps_count(const ps_buf *d, unsigned typ) {
     static unsigned pg[PS_MAXPAGES], ro[PS_MAXSLOTS];
     int np = ps_pages(d, typ, pg, PS_MAXPAGES), n = 0;
@@ -572,7 +612,10 @@ static int ps_new_page(ps_buf *d, unsigned typ) {
     ps_w32(pg + 8, typ);
     ps_w32(pg + 0xc, nu);
     ps_w32(pg + 0x10, seq);
-    pg[0x1b] = flags & ~0x10u;
+    /* the table's first data page: until now the index page was its last one, and said so at 0x2c */
+    pg[0x1b] = flags & 0x40 ? 0x24 : flags & ~0x10u;
+    if (flags & 0x40 && ps_u32(ps_page(d, last) + 0x2c) == 0x03ffffff)
+        ps_w32(ps_page(d, last) + 0x2c, ec);
     ps_w16(pg + 0x1c, d->pl - PS_HDR);
     ps_w16(pg + 0x20, 0x1fff);
     ps_w16(pg + 0x22, 0x1fff); /* clean, as TE_PSmgrPageInit leaves it */
@@ -586,9 +629,12 @@ static int ps_new_page(ps_buf *d, unsigned typ) {
 static int ps_append(ps_buf *d, unsigned typ, const unsigned char *row, size_t len, int shift) {
     static unsigned pgs[PS_MAXPAGES];
     int np = ps_pages(d, typ, pgs, PS_MAXPAGES);
-    if (np <= 0)
+    if (np < 0)
         return -1;
-    unsigned p = pgs[np - 1];
+    int first = np ? (int) pgs[np - 1] : ps_new_page(d, typ); /* none yet: the table is empty */
+    if (first < 0)
+        return -1;
+    unsigned p = (unsigned) first;
     unsigned char *pg = ps_page(d, p);
     unsigned n = ps_slots(pg), used = ps_u16(pg + 0x1e), al = (len + 3) & ~3u;
     if (ps_u16(pg + 0x1c) < al + 2 + (n % 16 == 0 ? 4 : 0) || n >= PS_MAXROWS) {
@@ -723,8 +769,8 @@ static int ps_free_list(ps_buf *d, unsigned typ) {
 static int ps_rewrite(ps_buf *d, unsigned typ, unsigned char **rows, size_t *lens, int n,
                       unsigned tomb) {
     static unsigned pgs[PS_MAXPAGES];
-    int np = ps_pages(d, typ, pgs, PS_MAXPAGES);
-    if (np <= 0)
+    int np = ps_pages(d, typ, pgs, PS_MAXPAGES); /* 0: an empty table, its pages are made below */
+    if (np < 0)
         return -1;
     int spread = n >= np, np0 = np;
     int i = 0, pi = 0;
@@ -1212,6 +1258,7 @@ static int pdbs_sync_one(const char *root, const char *src_root, const struct pd
     struct ps_named *sn[PT_ART + 1] = {0};
     int snn[PT_ART + 1] = {0};
     int rc = -1, added = 0, nosrc = 0;
+    unsigned top = 0; /* the highest track id named anywhere in d */
     if (ps_recover(path, lg) < 0 && lg)
         fprintf(lg, "PDB: %s missing and %s.aznew not usable\n", path, path);
     if (ps_load(path, &d)) {
@@ -1228,6 +1275,11 @@ static int pdbs_sync_one(const char *root, const char *src_root, const struct pd
         return -1;
     }
     memcpy(orig, d.b, on);
+    if (ps_track_top(&d, &top)) { /* before any row is rewritten */
+        if (lg)
+            fprintf(lg, "PDB: %s track ids unreadable: skipped\n", path);
+        goto out;
+    }
     if (ps_tracks(&d, &dids, &dloc)) {
         if (lg)
             fprintf(lg, "PDB: %s track table unreadable: skipped\n", path);
@@ -1321,14 +1373,10 @@ static int pdbs_sync_one(const char *root, const char *src_root, const struct pd
             }
             ps_w32(r + PS_REF_OFF[k], nid);
         }
-        unsigned mx = 0;
-        for (unsigned h = 0; h < dids.cap; h++)
-            if (dids.k[h] && dids.v[h] > mx)
-                mx = dids.v[h];
-        ps_w32(r + 0x48, mx + 1);
+        ps_w32(r + 0x48, ++top);
         if (ps_append(&d, PT_TRACK, r, len, 1) < 0)
             goto out;
-        ps_map_put(&dids, trk[i].path, mx + 1);
+        ps_map_put(&dids, trk[i].path, top);
         added++;
     }
     /* 2. a paste's art for tracks this pdb already had */
