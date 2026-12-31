@@ -2495,6 +2495,7 @@ static void msg_tick(void) {
 #include "bluetooth.c"
 #include "font_size.c"
 #include "streaming_key.c"
+#include "streaming_sort.c"
 #include "key_pane.c"
 #include "spin_back.c"
 #include "browse_columns.c" /* PREVIEW and the sub column remembered; Column Edit's columns */
@@ -2973,6 +2974,7 @@ __attribute__((constructor)) static void azmod_init(void) {
                           while off */
     install_font_size(); /* Remember Font Size: before EP147 loads its settings */
     install_streaming_key(); /* streaming keys in Camelot */
+    install_streaming_sort(); /* streaming lists by BPM or KEY: each list as the row says */
     install_key_pane();  /* the deck screen's key displays in Camelot */
     install_spin_back(); /* Extended Lead-In: inert while off */
     /* The reporter's handlers are SA_ONSTACK. This is EP147's main thread (JUCE's message

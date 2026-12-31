@@ -63,5 +63,6 @@ the table and `features.def` disagree.
 | `deck-order-4deck` | 4 DECK Order 1 2 3 4 | toggle | extras | 0 = off, 1 = on |
 | `extended-lead-in` | Extended Lead-In | toggle | extras | 0 = off, 1 = on |
 | `camelot-keys` | Camelot Keys | toggle | extras | 0 = off, 1 = on |
+| `streaming-sort` | Streaming Sort | toggle | extras | 0 = off, 1 = on |
 | `remember-waveform-zoom` | Remember Waveform Zoom | toggle | extras | 0 = off, 1 = on |
 <!-- keys:end -->
