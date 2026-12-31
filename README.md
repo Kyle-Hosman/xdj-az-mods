@@ -227,6 +227,7 @@ Smaller tweaks, each with its own switch in the Mod Menu (most of them under
 | **Key in Track Title** | Each deck's key at the end of its track title. Tap it for key shift |
 | **Vocal Indicator** | Where the vocals are, above each deck's overview waveform (tracks analyzed with vocal detection in rekordbox) |
 | **Camelot Keys** | Keys shown in Camelot notation in the track lists and the deck info |
+| **Streaming Sort** | Tap BPM or KEY above a Beatport or Spotify playlist to sort it, or BPM on TIDAL. Tap again to reverse it. Up to 1000 tracks. Firmware 2.00 |
 | **Preview Hot Cues** | Hot cue marks on the track list's waveform previews |
 | **Extended Lead-In** | Spin a track back up to 5 minutes before its start; BEAT JUMP back runs into it |
 | **Column Edit** | Resize the Browse track list columns and put any library field in a column |

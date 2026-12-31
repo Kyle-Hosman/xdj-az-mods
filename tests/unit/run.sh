@@ -230,6 +230,9 @@
 #                registered FontManager only (guest/azmod/font_size.c)
 #   skey         Camelot Keys: row off = EP147's flag as asked; row on = every valid key id in
 #                Camelot, into the caller's own string; kill switch = no hook (streaming_key.c)
+#   streamsort   Streaming Sort: the order of a sorted streaming playlist (guest/azmod/stream_sort.h)
+#   ssort        Streaming Sort: a BPM or KEY request fetches the whole list and stores it in order,
+#                everything else reaches EP147 as asked (guest/azmod/streaming_sort.c)
 #   hcanlz       a track's hot cues from its analysis file, and where they sit on a preview
 #                (guest/azmod/hc_anlz.h)
 #   vdanlz       a track's vocal detection from its analysis file, plain or masked
@@ -3476,6 +3479,51 @@ for v in real ctl-noforce ctl-range ctl-x8 ctl-nokill ctl-norow ctl-retest; do
 done
 suite "streaming key" "$d/real"
 
+# Streaming Sort: the order itself, then the requests against a model of EP147's handling
+d="$OUT/streamsort"; mkdir -p "$d"
+cp guest/azmod/stream_sort.h "$d/real.h"
+mutate "$d/real.h" "$d/ctl-none.h"   's/return !x && y;/return x \&\& !y;/'
+mutate "$d/real.h" "$d/ctl-stable.h" 's/return desc \? x < y : x > y;/return desc ? x <= y : x >= y;/'
+mutate "$d/real.h" "$d/ctl-badkey.h" 's/t->key <= SS_KEYS \? t->key : 0/t->key/'
+for v in real ctl-none ctl-stable ctl-badkey; do
+    $CC "${CFLAGS[@]}" -I$T -DSTREAMSORT_HDR="\"$d/$v.h\"" -o "$d/$v" $T/streamsort_test.c
+done
+suite "stream sort order" "$d/real"
+d="$OUT/ssort"; mkdir -p "$d"
+cp guest/azmod/streaming_sort.c "$d/real.c"
+mutate "$d/real.c" "$d/ctl-nokill.c"  's/if \(access\(SST_OFF_PATH, F_OK\) == 0\)/if (0)/'
+mutate "$d/real.c" "$d/ctl-norow.c"   's/ && az_value\(AZF_STREAMING_SORT\)\)/)/'
+mutate "$d/real.c" "$d/ctl-slot.c"    's/ \|\| cur != s->done / /'
+mutate "$d/real.c" "$d/ctl-away.c"    's/ \|\| away != s->away\)/)/'
+mutate "$d/real.c" "$d/ctl-spot.c"    's/t_sst_post = ours;/t_sst_post = 0;/'
+mutate "$d/real.c" "$d/ctl-all.c"     's/t_sst_post = ours;/t_sst_post = 1;/'
+mutate "$d/real.c" "$d/ctl-kind.c"    's/if \(kind != SS_KIND_BPM && kind != SS_KIND_KEY\)/if (0)/'
+mutate "$d/real.c" "$d/ctl-type.c"    's/!t_sst_kind \|\| \*type != 0/!t_sst_kind/'
+mutate "$d/real.c" "$d/ctl-onepage.c" 's/if \(n < want\) \{/if (0) {/'
+mutate "$d/real.c" "$d/ctl-limit.c"   's/if \(l && want > l->limit\)/if (0)/'
+mutate "$d/real.c" "$d/ctl-short.c"   's/: sst_ask\(k, j, j->start, j->count\);/: 0;/'
+mutate "$d/real.c" "$d/ctl-numbers.c" 's/l->items\[i\] = was\[order\[i\]\];/l->items[i].id = was[order[i]].id;/'
+mutate "$d/real.c" "$d/ctl-gone.c"    's/ \|\| !sst_hold\(ctl\)\)/ || (sst_hold(ctl), 0))/'
+mutate "$d/real.c" "$d/ctl-toolong.c" 's/ && want <= SST_MAX;/;/'
+mutate "$d/real.c" "$d/ctl-pages.c"   's/int grew = n > j->got && /int grew = n > j->got \&\& j->asked < want \&\& /'
+mutate "$d/real.c" "$d/ctl-item.c"    's/if \(s->item\)/if (0)/'
+mutate "$d/real.c" "$d/ctl-nokey.c"   's/if \(kind == SS_KIND_KEY && !SST_SERVICE\[k\]\.key_at\)/if (0)/'
+mutate "$d/real.c" "$d/ctl-keyhead.c" 's/if \(on == SST_HEADS_BPM\)/if (0)/'
+mutate "$d/real.c" "$d/ctl-owner.c"   's/    SST_FREE\(SST_RELEASE, ctl\);\n//'
+mutate "$d/real.c" "$d/ctl-leak.c"    's/        if \(!again\)\n            sst_job_free\(j\);\n//'
+mutate "$d/real.c" "$d/ctl-media.c"   's/SST_SERVICE\[k\]\.media == media && //'
+mutate "$d/real.c" "$d/ctl-tracks.c"  's/ \|\| SST_AT\(const uint16_t, levels, 40 \* \(size_t\) level\)\)/)/'
+mutate "$d/real.c" "$d/ctl-stale.c"   's/f->on = \(uint8_t\) on;/f->on = 1;/'
+mutate "$d/real.c" "$d/ctl-title.c"   's/for \(int id = 5; id <= 6; id\+\+\)/for (int id = 6; id <= 6; id++)/'
+if [ "$(uname -s)-$(uname -m)" = Linux-aarch64 ]; then
+    for v in real ctl-nokill ctl-norow ctl-slot ctl-away ctl-spot ctl-all ctl-kind ctl-type ctl-onepage ctl-limit ctl-short ctl-numbers ctl-gone ctl-toolong ctl-pages ctl-item ctl-nokey ctl-keyhead ctl-owner ctl-leak ctl-media ctl-tracks ctl-stale ctl-title; do
+        $CC "${CFLAGS[@]}" -pthread -I$T -Iguest/azmod -DSST_SRC="\"$d/$v.c\"" -o "$d/$v" $T/ssort_test.c
+    done
+    suite "streaming sort" "$d/real"
+else
+    skip "streaming sort: the request hooks are aarch64 code"
+fi
+
 # Camelot Keys on the deck screen: EP147's Camelot rule for a pitch class and a major/minor flag
 d="$OUT/camelot"; mkdir -p "$d"
 cp guest/azmod/camelot_text.h "$d/real.h"
@@ -4887,6 +4935,33 @@ control "camelot text: an out-of-table pitch class gives 1"  "$OUT/camelot/ctl-d
 control "camelot text: major and minor letters swapped"     "$OUT/camelot/ctl-suffix"
 control "camelot text: the table indexed by the pitch class" "$OUT/camelot/ctl-index"
 control "streaming key: no self-test after the row changes"       "$OUT/skey/ctl-retest"
+control "stream sort order: tracks without the value first" "$OUT/streamsort/ctl-none"
+control "stream sort order: ties do not keep the service's order" "$OUT/streamsort/ctl-stable"
+control "stream sort order: a bad key id sorts as a key" "$OUT/streamsort/ctl-badkey"
+control "streaming sort: installed with the kill switch" "$OUT/ssort/ctl-nokill"
+control "streaming sort: sorts with the row off" "$OUT/ssort/ctl-norow"
+control "streaming sort: hooked over a slot that holds something else" "$OUT/ssort/ctl-slot"
+control "streaming sort: hooked over a thread check that holds something else" "$OUT/ssort/ctl-away"
+control "streaming sort: a list finished on the handler's thread is stored unsorted" "$OUT/ssort/ctl-spot"
+control "streaming sort: every list is posted" "$OUT/ssort/ctl-all"
+control "streaming sort: another sort kind is widened" "$OUT/ssort/ctl-kind"
+control "streaming sort: a list of playlists is widened" "$OUT/ssort/ctl-type"
+control "streaming sort: only the first page is sorted" "$OUT/ssort/ctl-onepage"
+control "streaming sort: a Top 100 waits for the tracks beyond it" "$OUT/ssort/ctl-limit"
+control "streaming sort: a list that stops short is stored short" "$OUT/ssort/ctl-short"
+control "streaming sort: a row shows one track and loads another" "$OUT/ssort/ctl-numbers"
+control "streaming sort: a signed-out service's finder is used" "$OUT/ssort/ctl-gone"
+control "streaming sort: a list too long to sort is cut short" "$OUT/ssort/ctl-toolong"
+control "streaming sort: a service with small pages is not sorted" "$OUT/ssort/ctl-pages"
+control "streaming sort: TIDAL's wrapped tracks have no BPM" "$OUT/ssort/ctl-item"
+control "streaming sort: a TIDAL list is fetched for a KEY it has not" "$OUT/ssort/ctl-nokey"
+control "streaming sort: TIDAL's KEY heading can be tapped" "$OUT/ssort/ctl-keyhead"
+control "streaming sort: the finder is never given back" "$OUT/ssort/ctl-owner"
+control "streaming sort: a finished list keeps its place" "$OUT/ssort/ctl-leak"
+control "streaming sort: another service's headings are switched on" "$OUT/ssort/ctl-media"
+control "streaming sort: the headings of a list without tracks are switched on" "$OUT/ssort/ctl-tracks"
+control "streaming sort: a USB list keeps a streaming list's headings" "$OUT/ssort/ctl-stale"
+control "streaming sort: the title heading can be tapped" "$OUT/ssort/ctl-title"
 control "hot cues: the PCOB lists win over the colored PCO2 list"  "$OUT/hcanlz/ctl-nopco2"
 control "hot cues: a section longer than the file is read"        "$OUT/hcanlz/ctl-seclen"
 control "hot cues: an entry longer than its section is read"      "$OUT/hcanlz/ctl-entrylen"

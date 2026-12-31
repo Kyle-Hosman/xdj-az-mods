@@ -222,6 +222,9 @@ AZ_FEATURE( EXTENDED_LEAD_IN, "extended-lead-in",      "Extended Lead-In",      
  * in Camelot (streaming_key.c) */
 AZ_FEATURE( CAMELOT_KEYS,      "camelot-keys",               "Camelot Keys",               EXTRAS,       AZ_ROW_TOGGLE,  0,                              -1,
             .d.help = "Streaming tracks' keys in Camelot, like 8A.")
+/* a streaming service's track lists by BPM or KEY from a tap on the heading (streaming_sort.c) */
+AZ_FEATURE( STREAMING_SORT,    "streaming-sort",             "Streaming Sort",             EXTRAS,       AZ_ROW_TOGGLE,  0,                              -1,
+            .d.help = "Tap BPM or KEY above a streaming playlist to sort it.")
 /* the detailed waveform's zoom (one for all decks) is saved when it changes and set again at
  * start-up (wave_zoom.c) */
 AZ_FEATURE( WAVE_ZOOM,         "remember-waveform-zoom",     "Remember Waveform Zoom",     EXTRAS,       AZ_ROW_TOGGLE,  0,                              -1,
