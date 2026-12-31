@@ -87,6 +87,74 @@ static inline struct kt_plan kt_plan_for(int ht_on, int has_title, int kt_on, co
     return p;
 }
 
+/* ---- Key Colors: the key on a block of its Camelot wheel color ---- */
+#define KT_BLOCK_GAP 4 /* between the title Label's right edge and the block */
+#define KT_BLOCK_INSET 1 /* the block's top and bottom in the key's band */
+
+/* A key text's place on the Camelot wheel: 0..23 = 1A, 1B, 2A ... 12B, from Camelot ("8A") or
+ * classic ("Am", "F#", "Ebm") notation; -1 = neither, and the key is drawn without a block. */
+static inline int kt_wheel(const char *t) {
+    static const signed char root[7] = {9, 11, 0, 2, 4, 5, 7}; /* A..G, semitones above C */
+    if (!t)
+        return -1;
+    if (*t >= '1' && *t <= '9') {
+        int n = *t++ - '0';
+        if (n == 1 && *t >= '0' && *t <= '2')
+            n = 10 + (*t++ - '0');
+        return (*t == 'A' || *t == 'B') && !t[1] ? 2 * (n - 1) + (*t == 'B') : -1;
+    }
+    if (*t < 'A' || *t > 'G')
+        return -1;
+    int pc = root[*t++ - 'A'], minor = 0;
+    if (*t == '#')
+        pc++, t++;
+    else if (*t == 'b')
+        pc += 11, t++;
+    if (*t == 'm')
+        minor = 1, t++;
+    if (*t)
+        return -1;
+    if (minor)
+        pc += 3; /* the relative major, in the same place on the wheel */
+    return 2 * ((7 + 7 * pc) % 12) + !minor; /* a fifth up is one step round; C major is 8B */
+}
+/* The usual colors of the Camelot wheel in DJ software (0xRRGGBB), minor lighter than major. */
+static inline unsigned kt_wheel_rgb(int k) {
+    static const unsigned rgb[24] = {
+        0x56F1DA,
+        0x01EDCA, /* 1A, 1B */
+        0x7DF2AA,
+        0x3CEE81, /* 2 */
+        0xAEF589,
+        0x86F24F, /* 3 */
+        0xE8DAA1,
+        0xDFCA73, /* 4 */
+        0xFDBFA7,
+        0xFFA07C, /* 5 */
+        0xFDAFB7,
+        0xFF8894, /* 6 */
+        0xFDAACC,
+        0xFF81B4, /* 7 */
+        0xF2ABE4,
+        0xEE82D9, /* 8 */
+        0xDDB4FD,
+        0xCE8FFF, /* 9 */
+        0xBECDFD,
+        0x9FB6FF, /* 10 */
+        0x8EE4F9,
+        0x56D9F9, /* 11 */
+        0x55F0F0,
+        0x00EBEB, /* 12 */
+    };
+    return k >= 0 && k < 24 ? rgb[k] : 0;
+}
+/* The block in the key's box r: clear of the title, and inside the band below ON AIR. */
+static inline struct kt_rect kt_block(const struct kt_rect *r) {
+    struct kt_rect b = {r->x + KT_BLOCK_GAP, r->y + KT_BLOCK_INSET, r->w - KT_BLOCK_GAP,
+                        r->h - 2 * KT_BLOCK_INSET};
+    return b;
+}
+
 /* ---- tap the key: the deck's key shift panel ---- */
 #define KT_PANEL_GAP 4    /* between the panel and the title row */
 #define KT_PANEL_TOP 80   /* the WAVEFORM header ends here: the panel stays below it */

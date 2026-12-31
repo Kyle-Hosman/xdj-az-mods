@@ -13,8 +13,12 @@
  *     is the key's whatever Hide Track Title's switch, never also the title's; a tap elsewhere on
  *     the bar is never the key's; nothing over the row takes it; the key shift panel sits above
  *     the title row, right-aligned with the key, inside the WAVEFORM view, never off-screen.
+ *   - Key Colors: all 24 keys, in Camelot and in classic notation, on their own wheel color; a
+ *     text that is no key has none; black reads on every color at 4.5:1; the block stays clear
+ *     of the title and inside the key's box.
  * KTLAYOUT_HDR = the header under test. */
 #include "check.h"
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 #include KTLAYOUT_HDR
@@ -83,6 +87,68 @@ int main(void) {
     CHECK("no key: the eye only", p.eye && !p.key);
     p = kt_plan_for(0, 0, 0, "Fm");
     CHECK("both off: nothing", !p.eye && !p.key);
+
+    /* Key Colors */
+    static const struct {
+        const char *cam, *classic;
+        unsigned rgb;
+    } wheel[24] = {
+        {"1A", "G#m", 0x56F1DA},
+        {"1B", "B", 0x01EDCA},
+        {"2A", "Ebm", 0x7DF2AA},
+        {"2B", "F#", 0x3CEE81},
+        {"3A", "Bbm", 0xAEF589},
+        {"3B", "Db", 0x86F24F},
+        {"4A", "Fm", 0xE8DAA1},
+        {"4B", "Ab", 0xDFCA73},
+        {"5A", "Cm", 0xFDBFA7},
+        {"5B", "Eb", 0xFFA07C},
+        {"6A", "Gm", 0xFDAFB7},
+        {"6B", "Bb", 0xFF8894},
+        {"7A", "Dm", 0xFDAACC},
+        {"7B", "F", 0xFF81B4},
+        {"8A", "Am", 0xF2ABE4},
+        {"8B", "C", 0xEE82D9},
+        {"9A", "Em", 0xDDB4FD},
+        {"9B", "G", 0xCE8FFF},
+        {"10A", "Bm", 0xBECDFD},
+        {"10B", "D", 0x9FB6FF},
+        {"11A", "F#m", 0x8EE4F9},
+        {"11B", "A", 0x56D9F9},
+        {"12A", "C#m", 0x55F0F0},
+        {"12B", "E", 0x00EBEB},
+    };
+    int cam = 1, classic = 1, reads = 1;
+    for (int k = 0; k < 24; k++) {
+        cam &= kt_wheel(wheel[k].cam) == k && kt_wheel_rgb(k) == wheel[k].rgb;
+        classic &= kt_wheel(wheel[k].classic) == k;
+        double lum = 0, part[3] = {.2126, .7152, .0722};
+        for (int c = 0; c < 3; c++) {
+            double v = (kt_wheel_rgb(k) >> (16 - 8 * c) & 0xff) / 255.0;
+            lum += part[c] * (v <= .04045 ? v / 12.92 : pow((v + .055) / 1.055, 2.4));
+        }
+        reads &= (lum + .05) / .05 >= 4.5;
+    }
+    CHECK("Key Colors: each Camelot key has its own wheel color", cam);
+    CHECK("Key Colors: the classic names land on the same places", classic);
+    CHECK("Key Colors: sharps and flats of one key agree",
+          kt_wheel("Abm") == kt_wheel("G#m") && kt_wheel("Dbm") == kt_wheel("C#m") &&
+              kt_wheel("Gb") == kt_wheel("F#") && kt_wheel("Cb") == kt_wheel("B"));
+    CHECK("Key Colors: black reads on every color", reads);
+    static const char *const nokey[] = {"", "0A", "13A", "1", "10", "8C", "8AB", "8a", "H", "Amm", "A#b", "--", "m"};
+    int none_ok = kt_wheel(NULL) == -1;
+    for (unsigned i = 0; i < sizeof nokey / sizeof nokey[0]; i++)
+        none_ok &= kt_wheel(nokey[i]) == -1;
+    CHECK("Key Colors: a text that is no key has no color", none_ok);
+    CHECK("Key Colors: off the wheel is no color", !kt_wheel_rgb(-1) && !kt_wheel_rgb(24));
+    kt_key_rect(536, -1, 619, 7, 21, 28, &r);
+    struct kt_rect bl = kt_block(&r);
+    CHECK("Key Colors: the block is clear of the title", bl.x > 536);
+    CHECK("Key Colors: the block ends where the key's box does", bl.x + bl.w == r.x + r.w);
+    CHECK("Key Colors: the block is inside the band below ON AIR", bl.y >= 21 && bl.y + bl.h <= 49);
+    r.w = KT_MIN_W;
+    bl = kt_block(&r);
+    CHECK("Key Colors: the narrowest box still has a block", bl.w > 0 && bl.h > 0);
 
     /* tap the key: the target (2 DECK deck 1: row at 10,561; key box 536..612, bar 0..50) */
     struct kt_rect box = {536, 21, 76, 28};

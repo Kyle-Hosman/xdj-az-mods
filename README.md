@@ -224,7 +224,7 @@ Smaller tweaks, each with its own switch in the Mod Menu (most of them under
 | **Pad Colors** | Your own color for each pad-mode button (HOT CUE, BEAT LOOP, SLIP LOOP, BEAT JUMP) |
 | **Overlays** | Small readouts on the deck screen: FPS, CPU use and clock, RAM and temperature |
 | **Clock** | A clock in the status bar, with optional seconds. Tap it for a countdown timer |
-| **Key in Track Title** | Each deck's key at the end of its track title. Tap it for key shift |
+| **Key in Track Title** | Each deck's key at the end of its track title. Tap it for key shift. **Key Colors** puts it on its Camelot wheel color |
 | **Vocal Indicator** | Where the vocals are, above each deck's overview waveform (tracks analyzed with vocal detection in rekordbox) |
 | **Camelot Keys** | Keys shown in Camelot notation in the track lists and the deck info |
 | **Preview Hot Cues** | Hot cue marks on the track list's waveform previews |
