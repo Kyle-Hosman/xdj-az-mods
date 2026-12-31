@@ -55,6 +55,7 @@ the table and `features.def` disagree.
 | `bt-remember-channel` | Remember Selected Channel | toggle | extras | 0 = off, 1 = on |
 | `hide-track-title` | Hide Track Title | toggle | extras | 0 = off, 1 = on |
 | `deck-key-title` | Key in Track Title | toggle | extras | 0 = off, 1 = on |
+| `deck-key-title-colors` | Key Colors | toggle | deck-key-title | 0 = off, 1 = on |
 | `vocal-indicator` | Vocal Indicator | toggle | extras | 0 = off, 1 = on |
 | `vocal-indicator-waveform` | Above Waveform | toggle | vocal-indicator | 0 = off, 1 = on |
 | `vocal-indicator-preview` | Above Preview | toggle | vocal-indicator | 0 = off, 1 = on |

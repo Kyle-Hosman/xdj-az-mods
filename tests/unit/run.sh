@@ -3748,10 +3748,27 @@ mutate "$d/real.h" "$d/ctl-inherit.h" 's/    p.key = kt_on && want && \*want;/  
 mutate "$d/real.h" "$d/ctl-tapinherit.h" 's/    if \(kt_on && key_shown && in_key\)/    if (ht_on \&\& kt_on \&\& key_shown \&\& in_key)/'
 mutate "$d/real.h" "$d/ctl-wholebar.h" 's/    if \(kt_on && key_shown && in_key\)/    if (kt_on \&\& key_shown \&\& (in_key || in_bar))/'
 mutate "$d/real.h" "$d/ctl-offscreen.h" 's/    if \(px \+ w > area\[0\] \+ area\[2\]\)/    if (0)/'
-for v in real ctl-noeye ctl-under ctl-hidden ctl-stale ctl-inherit ctl-tapinherit ctl-wholebar ctl-offscreen; do
-    $CC "${CFLAGS[@]}" -I$T -DKTLAYOUT_HDR="\"$d/$v.h\"" -o "$d/$v" $T/ktlayout_test.c
+mutate "$d/real.h" "$d/ctl-relmajor.h" 's/        pc \+= 3; /        pc += 0; /'
+mutate "$d/real.h" "$d/ctl-ring.h"    's/ \+ !minor;/ + minor;/'
+mutate "$d/real.h" "$d/ctl-twodigit.h" "s/if \\(n == 1 && \\*t >= '0'/if (0 \\&\\& *t >= '0'/"
+mutate "$d/real.h" "$d/ctl-blocktitle.h" 's/#define KT_BLOCK_GAP 4/#define KT_BLOCK_GAP 0/'
+for v in real ctl-noeye ctl-under ctl-hidden ctl-stale ctl-inherit ctl-tapinherit ctl-wholebar ctl-offscreen ctl-relmajor ctl-ring ctl-twodigit ctl-blocktitle; do
+    $CC "${CFLAGS[@]}" -I$T -DKTLAYOUT_HDR="\"$d/$v.h\"" -o "$d/$v" $T/ktlayout_test.c -lm
 done
 suite "key in title" "$d/real"
+# Key Colors: drawn only with both switches on, and a turned switch repaints the row
+ktcolor_wiring() { # $1 = extras.c
+    grep -q 'return kt_on() && az_on(AZF_DECK_KEY_COLORS);' <<<"$(extract "$1" '^static int kt_colors_on\(')" &&
+        grep -q 'int wheel = kt_colors_on() ? kt_wheel(g_kt\[d\].text) : -1;' <<<"$(extract "$1" '^static void kt_paint\(void \*g.*\{$')" &&
+        grep -q 'wheel != g_kt\[d\].drawn_wheel' <<<"$(extract "$1" '^static void kt_title\(void \*self\) \{$')" ||
+        { echo "FAIL  key colors wiring: drawn without its switch, or a switch that does not repaint"; return 1; }
+}
+echo "=== key colors wiring ==="
+if ! plain_only "key colors wiring"; then :
+elif ktcolor_wiring guest/azmod/extras.c; then echo "PASS  key colors: behind both switches, repainted when turned"
+else failures=$((failures + 1)); fi
+mutate guest/azmod/extras.c "$d/ctl-kcparent.c" 's/return kt_on\(\) && az_on\(AZF_DECK_KEY_COLORS\);/return az_on(AZF_DECK_KEY_COLORS);/'
+mutate guest/azmod/extras.c "$d/ctl-kcrepaint.c" 's/ \|\| \(\*want && wheel != g_kt\[d\]\.drawn_wheel\)//'
 
 # Community Mods > Browse: which catalog mods show, and in what order (guest/azmod/cm_browse.h)
 d="$OUT/cmbrowse"; mkdir -p "$d"
@@ -5004,6 +5021,12 @@ control "key in title: the key inherits Hide Track Title's switch" "$OUT/ktlayou
 control "key in title: a key tap needs Hide Track Title's switch" "$OUT/ktlayout/ctl-tapinherit"
 control "key in title: a tap anywhere on the bar opens the panel" "$OUT/ktlayout/ctl-wholebar"
 control "key in title: the panel may run off the screen's right edge" "$OUT/ktlayout/ctl-offscreen"
+control "key colors: a minor key on its parallel major's color"  "$OUT/ktlayout/ctl-relmajor"
+control "key colors: major and minor colors swapped"             "$OUT/ktlayout/ctl-ring"
+control "key colors: 10, 11 and 12 not read"                     "$OUT/ktlayout/ctl-twodigit"
+control "key colors: the block touches the title"                "$OUT/ktlayout/ctl-blocktitle"
+control "key colors wiring: drawn with Key in Track Title off"   ktcolor_wiring "$OUT/ktlayout/ctl-kcparent.c"
+control "key colors wiring: a turned switch does not repaint"    ktcolor_wiring "$OUT/ktlayout/ctl-kcrepaint.c"
 control "community browse: an unknown category taken as Visual"    "$OUT/cmbrowse/ctl-unknown"
 control "community browse: any digits taken as a date"             "$OUT/cmbrowse/ctl-date"
 control "community browse: ties not kept in catalog order"         "$OUT/cmbrowse/ctl-unstable"

@@ -461,6 +461,14 @@ static void ht_sw4(void *s, void *t) {
 static int kt_on(void) {
     return az_on(AZF_DECK_KEY_TITLE) && az_active(AZF_DECK_KEY_TITLE);
 }
+/* Key Colors: the key in black on a block of its Camelot wheel color (kt_wheel_rgb), centred. A
+ * text that is no key of the wheel is drawn as without the switch. Themes leave a colored fill
+ * as it is and keep black text on it black (day_mode.c dm_on_fill). */
+#define KT_FILLRECT EP_23af680 /* juce::Graphics::fillRect(x, y, w, h) */
+#define KT_JUST_CENTRED 0x24   /* juce::Justification::centred */
+static int kt_colors_on(void) {
+    return kt_on() && az_on(AZF_DECK_KEY_COLORS);
+}
 /* Tap the key: a tap on the key drawn in a deck's title row opens that deck's key shift panel,
  * gui::performance::KeyShiftWidget, EP147's own (the one the tray's KEY row arrow opens). Each
  * DeckInfo{2,4}DeckWidget owns one (+0x1f0 / +0x1b0) next to its KeyWidget (+0x210 / +0x1b8),
@@ -502,6 +510,7 @@ static struct {
     char drawn[KT_TEXT_MAX]; /* what the row's last paint drew */
     unsigned age;            /* title frames since the copy */
     uintptr_t str;           /* a juce::String (its text pointer) holding text */
+    int drawn_wheel;         /* the block drawn with it (kt_wheel), -1 = none */
     /* tap the key */
     int hit[4];              /* the tap target on screen, valid while drawn[0] */
     int key_right, bar_top, bar_bottom; /* screen: the key's right edge, the bar's span */
@@ -725,7 +734,8 @@ static void kt_title(void *self) {
         g_kt[d].pend = 0; /* the deck's KeyWidget did not update: let it go */
     kt_panel_home(d);
     const char *want = kt_want(kt_on(), g_kt[d].age, g_kt[d].text);
-    if (strcmp(want, g_kt[d].drawn)) {
+    int wheel = kt_colors_on() ? kt_wheel(want) : -1;
+    if (strcmp(want, g_kt[d].drawn) || (*want && wheel != g_kt[d].drawn_wheel)) {
         uintptr_t par = *(volatile uintptr_t *) ((char *) self + HT_COMP_OFF + 0x18);
         if (ht_ptr_ok(par))
             ((void (*)(void *)) JUCE_COMPONENT_REPAINT)((void *) par); /* the key is the parent's */
@@ -758,13 +768,24 @@ static void kt_paint(void *g, int d, const int row[4], const int bar[3], uintptr
         col[0] = dim[0];
     }
     int rect[4] = {r.x, r.y, r.w, r.h}, just = KT_JUST_RIGHT;
+    int wheel = kt_colors_on() ? kt_wheel(g_kt[d].text) : -1;
     ((void (*)(void *)) JUCE_G_SAVESTATE)(g);
+    if (wheel >= 0) {
+        struct kt_rect b = kt_block(&r);
+        uint32_t fill[2] = {0xff000000u | kt_wheel_rgb(wheel), 0};
+        ((void (*)(void *, const uint32_t *)) KT_SETCOLOUR)(g, fill);
+        ((void (*)(void *, int, int, int, int)) KT_FILLRECT)(g, b.x, b.y, b.w, b.h);
+        rect[0] = b.x, rect[1] = b.y, rect[2] = b.w, rect[3] = b.h;
+        just = KT_JUST_CENTRED;
+        col[0] = 0xff000000u;
+    }
     ((void (*)(void *, const uint32_t *)) KT_SETCOLOUR)(g, col);
     ((void (*)(void *, uintptr_t)) KT_SETFONT)(g, lab + KT_LABEL_FONT);
     ((void (*)(void *, const uintptr_t *, const int *, const int *, int, float)) KT_DRAWFITTED)(
         g, &g_kt[d].str, rect, &just, 1, KT_MIN_SCALE);
     ((void (*)(void *)) JUCE_G_RESTORESTATE)(g);
     strcpy(g_kt[d].drawn, g_kt[d].text);
+    g_kt[d].drawn_wheel = wheel;
     int sr[4]; /* the tap target and the panel's anchor, on screen (the row is ti's parent) */
     uintptr_t rowc = *(volatile uintptr_t *) (ti + 0x18);
     if (ht_ptr_ok(rowc) && ht_screen_rect(rowc, sr)) {
